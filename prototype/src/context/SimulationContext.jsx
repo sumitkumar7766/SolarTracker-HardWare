@@ -49,8 +49,14 @@ export const SimulationProvider = ({ children }) => {
   const [sunTimeOfDay, setSunTimeOfDay] = useState(12.0);
 
   // --- Independent Panel Position State (Section 5, 6, 7) ---
+  const [panelAzimuth, setPanelAzimuth] = useState(180.0);
   const [estimatedPanelAzimuth, setEstimatedPanelAzimuth] = useState(180.0); // 0 - 360
   const [panelElevationDeg, setPanelElevationDeg] = useState(90.0); // 10 - 170
+  const [opticalAzimuth, setOpticalAzimuth] = useState(null);
+  const [opticalElevation, setOpticalElevation] = useState(null);
+  const [azimuthError, setAzimuthError] = useState(0.0);
+  const [elevationError, setElevationError] = useState(0.0);
+  const [isAligned, setIsAligned] = useState(false);
   // Mapped 3D mechanism visual orientations
   const [azimuth, setAzimuth] = useState(0.0); // -180 to +180
   const [elevation, setElevation] = useState(40.0); // 0 to 80 tilt for 3D assembly
@@ -224,10 +230,16 @@ export const SimulationProvider = ({ children }) => {
 
       // 3. Independent Panel Position State (Section 5, 6, 7)
       if (data.panel) {
-        const pAz = data.panel.estimated_azimuth ?? 180.0;
+        const pAz = data.panel.azimuth ?? data.panel.estimated_azimuth ?? 180.0;
         const pEl = data.panel.elevation ?? 90.0;
-        setEstimatedPanelAzimuth(pAz);
+        setPanelAzimuth(pAz);
+        setEstimatedPanelAzimuth(data.panel.estimated_azimuth ?? pAz);
         setPanelElevationDeg(pEl);
+        setOpticalAzimuth(data.panel.optical_azimuth ?? null);
+        setOpticalElevation(data.panel.optical_elevation ?? null);
+        setAzimuthError(data.panel.azimuth_error ?? 0.0);
+        setElevationError(data.panel.elevation_error ?? 0.0);
+        setIsAligned(!!data.panel.is_aligned);
 
         // Map to 3D Three.js assembly:
         // Azimuth: 0-360 -> -180 to +180
@@ -474,8 +486,14 @@ export const SimulationProvider = ({ children }) => {
     threshold,
     setThreshold,
     // Independent Panel Position
+    panelAzimuth,
     estimatedPanelAzimuth,
     panelElevationDeg,
+    opticalAzimuth,
+    opticalElevation,
+    azimuthError,
+    elevationError,
+    isAligned,
     azimuth, // Mapped for 3D mechanism
     elevation, // Mapped for 3D mechanism
     // ML Target Panel Position

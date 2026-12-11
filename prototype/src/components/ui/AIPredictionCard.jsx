@@ -12,6 +12,7 @@ import { useSimulation } from '../../context/SimulationContext';
 
 export const AIPredictionCard = () => {
   const {
+    panelAzimuth,
     estimatedPanelAzimuth,
     panelElevationDeg,
     power,
@@ -95,7 +96,7 @@ export const AIPredictionCard = () => {
             {targetPanelAzimuth.toFixed(1)}°
           </div>
           <span className="text-[9px] text-slate-400">
-            Est. Panel: {estimatedPanelAzimuth.toFixed(1)}°
+            Panel: {panelAzimuth.toFixed(1)}°
           </span>
         </div>
 

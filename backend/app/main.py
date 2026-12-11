@@ -30,6 +30,7 @@ from .serial_manager import SerialManager
 from .tracker import tracker_coordinator
 from .websocket_manager import ws_manager
 from .ml_model import ml_engine
+from .telemetry_logger import telemetry_logger
 
 serial_mgr: SerialManager = None
 
@@ -140,6 +141,33 @@ def get_prediction():
 @app.get("/api/motors")
 def get_motors():
     return tracker_coordinator.state.motors.model_dump()
+
+@app.get("/api/panel")
+def get_panel_position():
+    """Returns independent panel orientation based strictly on real LDRs and motor state."""
+    return tracker_coordinator.state.panel.model_dump()
+
+# ============================================================
+# LOCAL TELEMETRY STORAGE APIS (backend/data/)
+# ============================================================
+
+@app.get("/api/data/status")
+def get_storage_status():
+    """Returns metadata and statistics about local data storage in backend/data/."""
+    return telemetry_logger.get_storage_info()
+
+@app.get("/api/data/latest")
+def get_latest_stored_telemetry():
+    """Returns the most recent telemetry packet logged to disk."""
+    records = telemetry_logger.get_recent_records(limit=1)
+    if not records:
+        return {"message": "No telemetry logged yet"}
+    return records[0]
+
+@app.get("/api/data/records")
+def get_recent_stored_records(limit: int = 50):
+    """Returns up to N recent telemetry records from local storage."""
+    return telemetry_logger.get_recent_records(limit=min(200, max(1, limit)))
 
 # ============================================================
 # REST COMMAND APIS

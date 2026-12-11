@@ -13,7 +13,19 @@ from .config import settings
 
 class EnergyStorageManager:
     def __init__(self):
-        self.file_path = Path(__file__).resolve().parent.parent / "energy_storage.json"
+        data_dir = Path(__file__).resolve().parent.parent / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        self.file_path = data_dir / "energy_storage.json"
+        
+        # Migrate old location if present
+        old_file = Path(__file__).resolve().parent.parent / "energy_storage.json"
+        if old_file.exists() and not self.file_path.exists():
+            try:
+                import shutil
+                shutil.copy(old_file, self.file_path)
+            except Exception:
+                pass
+
         self.tz = ZoneInfo(settings.TIMEZONE)
         self.current_date = datetime.now(self.tz).strftime("%Y-%m-%d")
         self.energy_today_kwh = 0.0

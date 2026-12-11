@@ -502,8 +502,12 @@ export const SolarTrackerCanvas = () => {
     elevation,
     rawSunAzimuth,
     rawSunElevation,
+    panelAzimuth,
     estimatedPanelAzimuth,
     panelElevationDeg,
+    azimuthError,
+    elevationError,
+    isAligned,
     targetPanelAzimuth,
     targetPanelElevation,
     azimuthCorrection,
@@ -695,20 +699,36 @@ export const SolarTrackerCanvas = () => {
             {/* Real Sun Position (pvlib) */}
             <div className="flex items-center justify-between gap-3 bg-amber-50/70 px-2 py-1 rounded-lg border border-amber-200/60">
               <span className="text-amber-800 font-bold flex items-center gap-1">
-                <span>☀️</span> Real Sun:
+                <span>☀️</span> Sun (pvlib):
               </span>
               <span className="font-semibold text-slate-800">
                 Az: {rawSunAzimuth.toFixed(1)}° | El: {rawSunElevation.toFixed(1)}°
               </span>
             </div>
 
-            {/* Independent Estimated Panel Position */}
+            {/* Independent Solar Panel Position (Real LDR & Motor) */}
             <div className="flex items-center justify-between gap-3 bg-indigo-50/70 px-2 py-1 rounded-lg border border-indigo-200/60">
               <span className="text-indigo-800 font-bold flex items-center gap-1">
                 <span>🔲</span> Panel:
               </span>
               <span className="font-semibold text-slate-800">
-                Est. Az: {estimatedPanelAzimuth.toFixed(1)}° | El: {panelElevationDeg.toFixed(1)}°
+                Az: {panelAzimuth.toFixed(1)}° | El: {panelElevationDeg.toFixed(1)}°
+              </span>
+            </div>
+
+            {/* Tracking Angular Error & Alignment */}
+            <div
+              className={`flex items-center justify-between gap-3 px-2 py-1 rounded-lg border ${
+                isAligned
+                  ? 'bg-emerald-50/70 border-emerald-200/60 text-emerald-800'
+                  : 'bg-rose-50/70 border-rose-200/60 text-rose-800'
+              }`}
+            >
+              <span className="font-bold flex items-center gap-1">
+                <span>{isAligned ? '✅' : '📐'}</span> {isAligned ? 'Aligned:' : 'Misaligned:'}
+              </span>
+              <span className="font-semibold">
+                ΔAz: {azimuthError > 0 ? '+' : ''}{azimuthError.toFixed(1)}° | ΔEl: {elevationError > 0 ? '+' : ''}{elevationError.toFixed(1)}°
               </span>
             </div>
 
@@ -725,7 +745,7 @@ export const SolarTrackerCanvas = () => {
             {/* ML Residual Correction */}
             <div className="flex items-center justify-between gap-3 bg-purple-50/60 px-2 py-1 rounded-lg border border-purple-200/60">
               <span className="text-purple-700 font-semibold flex items-center gap-1">
-                <span>⚙️</span> Correction:
+                <span>⚙️</span> ML Residual:
               </span>
               <span className="font-semibold text-purple-900">
                 ΔAz: {azimuthCorrection > 0 ? '+' : ''}{azimuthCorrection.toFixed(1)}° | ΔEl: {elevationCorrection > 0 ? '+' : ''}{elevationCorrection.toFixed(1)}°

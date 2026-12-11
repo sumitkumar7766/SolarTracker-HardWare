@@ -18,8 +18,14 @@ class SunData(BaseModel):
     elevation: float = 0.0
 
 class PanelData(BaseModel):
+    azimuth: float = 180.0
     estimated_azimuth: float = 180.0
     elevation: float = 90.0
+    optical_azimuth: Optional[float] = None
+    optical_elevation: Optional[float] = None
+    azimuth_error: float = 0.0
+    elevation_error: float = 0.0
+    is_aligned: bool = False
 
 class TargetData(BaseModel):
     azimuth: float = 0.0

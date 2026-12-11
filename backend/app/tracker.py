@@ -24,6 +24,7 @@ from .motor_controller import motor_controller
 from .websocket_manager import ws_manager
 from .power_calculator import calculate_power_bus_telemetry
 from .energy_tracker import energy_tracker
+from .telemetry_logger import telemetry_logger
 
 class SolarTrackerCoordinator:
     def __init__(self):
@@ -273,11 +274,28 @@ class SolarTrackerCoordinator:
             self._schedule_broadcast()
             return
 
-        # 7. Tracking Mode Execution & Motor Dispatch
+        # 7. Update Independent Panel Orientation from Real LDRs & Motor State
+        panel_data = motor_controller.update_panel_telemetry(
+            target_azimuth=self.state.target.azimuth,
+            target_elevation=self.state.target.elevation,
+            sun_azimuth=self.state.sun.azimuth,
+            sun_elevation=self.state.sun.elevation,
+            lux=lux,
+            ldr_horizontal_error=sensor_data.get("Horizontal_Error"),
+            ldr_vertical_error=sensor_data.get("Vertical_Error"),
+            horizontal_normalized=sensor_data.get("Horizontal_Normalized"),
+            vertical_normalized=sensor_data.get("Vertical_Normalized"),
+            esp32_elevation_angle=sensor_data.get("Elevation_Servo_Angle")
+        )
+        self.state.panel = panel_data
+
+        # 8. Tracking Mode Execution & Motor Dispatch
         if self.state.system.mode == "STOPPED":
             motor_controller.stop_all()
             self.state.system.status = "STOPPED"
             self.state.ml.decision = "TRACKER STOPPED"
+            self.state.motors = motor_controller.get_state()
+            self.state.panel = motor_controller.get_panel_data()
             self.state.stop = StopState(is_stopped=True, reason="User initiated manual stop")
             if self.serial_manager and settings.MOTOR_ENABLED:
                 self.serial_manager.send_command("CMD,MOTOR,STOP")
@@ -285,17 +303,15 @@ class SolarTrackerCoordinator:
         elif self.state.system.mode == "MANUAL":
             self.state.system.status = "MANUAL"
             self.state.ml.decision = "MANUAL D-PAD CONTROL"
+            self.state.motors = motor_controller.get_state()
+            self.state.panel = motor_controller.get_panel_data()
             self.state.stop = StopState(is_stopped=False, reason=None)
 
         elif self.state.system.mode == "AUTO":
             motor_state, panel_data, decision_str, is_locked, serial_cmd = motor_controller.compute_auto_decision(
-                predicted_az_residual=self.state.ml.azimuth_correction,
-                predicted_el_residual=self.state.ml.elevation_correction,
-                target_azimuth=self.state.target.azimuth,
-                target_elevation=self.state.target.elevation,
                 lux=lux,
-                ldr_horizontal_error=sensor_data["Horizontal_Error"],
-                ldr_vertical_error=sensor_data["Vertical_Error"]
+                ldr_horizontal_error=sensor_data.get("Horizontal_Error"),
+                ldr_vertical_error=sensor_data.get("Vertical_Error")
             )
 
             self.state.motors = motor_state
@@ -315,6 +331,24 @@ class SolarTrackerCoordinator:
             else:
                 self.state.system.status = "TRACKING"
                 self.state.stop = StopState(is_stopped=False, reason=None)
+
+        # 9. Store Telemetry Record Locally into backend/data folder
+        try:
+            log_payload = {
+                **sensor_data,
+                "sun_azimuth": self.state.sun.azimuth,
+                "sun_elevation": self.state.sun.elevation,
+                "panel_azimuth": self.state.panel.azimuth,
+                "panel_elevation": self.state.panel.elevation,
+                "azimuth_error": self.state.panel.azimuth_error,
+                "elevation_error": self.state.panel.elevation_error,
+                "is_aligned": self.state.panel.is_aligned,
+                "mode": self.state.system.mode,
+                "status": self.state.system.status
+            }
+            telemetry_logger.log_record(log_payload)
+        except Exception as e:
+            print(f"[DATA LOGGER ERROR] {e}")
 
         self._schedule_broadcast()
 
