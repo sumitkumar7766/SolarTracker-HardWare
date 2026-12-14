@@ -62,10 +62,10 @@
 // ---------------- MOTOR SETTINGS ----------------
 
 int azNeutralUs = 1500;
-int azSpeedUs = 80;
+int azSpeedUs = 300;
 
-unsigned long azPulseDurationMs = 350UL;
-unsigned long activePulseDurationMs = 350UL;
+unsigned long azPulseDurationMs = 420UL;
+unsigned long activePulseDurationMs = 420UL;
 
 int elevationMinDeg = 10;
 int elevationMaxDeg = 170;
@@ -824,28 +824,40 @@ void processSerialCommand(const String& cmd) {
     return;
   }
 
-  // AZIMUTH LEFT (supports CMD,AZ,LEFT or CMD,AZ,LEFT,<ms>)
+  // AZIMUTH LEFT (supports CMD,AZ,LEFT or CMD,AZ,LEFT,<ms>; 0 = continuous until STOP/watchdog)
 
   if (cmd == "CMD,AZ,LEFT" || cmd.startsWith("CMD,AZ,LEFT,")) {
 
     startAzimuthMove(-1);
     if (cmd.startsWith("CMD,AZ,LEFT,")) {
-      activePulseDurationMs = (unsigned long)constrain(cmd.substring(12).toInt(), 50, 2000);
-      azPulseActive = true;
+      long reqMs = cmd.substring(12).toInt();
+      if (reqMs <= 0) {
+        activePulseDurationMs = 0;
+        azPulseActive = false; // Continuous until CMD,AZ,STOP or 3s watchdog
+      } else {
+        activePulseDurationMs = (unsigned long)constrain(reqMs, 50, 2000);
+        azPulseActive = true;
+      }
     }
 
     Serial.println("ACK,AZ,LEFT");
     return;
   }
 
-  // AZIMUTH RIGHT (supports CMD,AZ,RIGHT or CMD,AZ,RIGHT,<ms>)
+  // AZIMUTH RIGHT (supports CMD,AZ,RIGHT or CMD,AZ,RIGHT,<ms>; 0 = continuous until STOP/watchdog)
 
   if (cmd == "CMD,AZ,RIGHT" || cmd.startsWith("CMD,AZ,RIGHT,")) {
 
     startAzimuthMove(1);
     if (cmd.startsWith("CMD,AZ,RIGHT,")) {
-      activePulseDurationMs = (unsigned long)constrain(cmd.substring(13).toInt(), 50, 2000);
-      azPulseActive = true;
+      long reqMs = cmd.substring(13).toInt();
+      if (reqMs <= 0) {
+        activePulseDurationMs = 0;
+        azPulseActive = false; // Continuous until CMD,AZ,STOP or 3s watchdog
+      } else {
+        activePulseDurationMs = (unsigned long)constrain(reqMs, 50, 2000);
+        azPulseActive = true;
+      }
     }
 
     Serial.println("ACK,AZ,RIGHT");
@@ -1028,7 +1040,7 @@ void processSerialCommand(const String& cmd) {
     else if (key == "AZ_SPEED") {
 
       azSpeedUs = constrain(
-        val.toInt(), 10, 200
+        val.toInt(), 10, 500
       );
 
       Serial.print("ACK,CFG,AZ_SPEED,");

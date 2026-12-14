@@ -44,6 +44,7 @@ class MotorController:
         self.vertical_normalized: Optional[float] = None
         self.is_aligned: bool = False
         self.was_moving: bool = False
+        self._last_auto_az_dir: str = "STOP"
 
     def reset_rotation_metrics(self):
         """Resets rotation counters using the current position as the new zero reference."""
@@ -234,6 +235,15 @@ class MotorController:
 
         if az_dir != "STOP" and settings.AZIMUTH_REVERSE:
             az_dir = "LEFT" if az_dir == "RIGHT" else "RIGHT"
+
+        # Anti-chatter settle: if reversing directly LEFT <-> RIGHT, pause 1 cycle at STOP first
+        if (
+            self._last_auto_az_dir in ("LEFT", "RIGHT")
+            and az_dir in ("LEFT", "RIGHT")
+            and az_dir != self._last_auto_az_dir
+        ):
+            az_dir = "STOP"
+        self._last_auto_az_dir = az_dir
 
         if v_err > settings.EL_DEADZONE:
             el_dir = "UP"

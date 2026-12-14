@@ -195,7 +195,7 @@ export const SettingsModal = ({ isOpen, onClose }) => {
               <input
                 type="number"
                 min="10"
-                max="200"
+                max="500"
                 value={draft.az_speed}
                 onChange={(e) => setDraft({ ...draft, az_speed: e.target.value })}
                 className="w-full px-2 py-1.5 rounded-lg border border-slate-200 font-mono"

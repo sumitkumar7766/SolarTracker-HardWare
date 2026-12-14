@@ -687,7 +687,7 @@ class SolarTrackerCoordinator:
             settings.AZ_NEUTRAL = max(1300, min(1700, int(req.az_neutral)))
             settings.AZ_STOP = settings.AZ_NEUTRAL
         if req.az_speed is not None:
-            settings.AZ_SPEED = max(10, min(200, int(req.az_speed)))
+            settings.AZ_SPEED = max(10, min(500, int(req.az_speed)))
         if req.az_pulse_ms is not None:
             settings.AZ_PULSE_MS = max(50, min(1500, int(req.az_pulse_ms)))
         if req.azimuth_reverse is not None:

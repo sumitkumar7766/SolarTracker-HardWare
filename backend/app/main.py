@@ -291,7 +291,7 @@ def reset_rotation_counters():
 @app.post("/api/motors/azimuth/left")
 def azimuth_jog_left(duration_ms: int | None = None):
     try:
-        clamped_dur = max(50, min(2000, int(duration_ms))) if duration_ms is not None else None
+        clamped_dur = (0 if duration_ms <= 0 else max(50, min(2000, int(duration_ms)))) if duration_ms is not None else None
         tracker_coordinator.manual_jog("azimuth", -1, duration_ms=clamped_dur)
         return tracker_coordinator.state.motors.model_dump()
     except ValueError as e:
@@ -301,7 +301,7 @@ def azimuth_jog_left(duration_ms: int | None = None):
 @app.post("/api/motors/azimuth/right")
 def azimuth_jog_right(duration_ms: int | None = None):
     try:
-        clamped_dur = max(50, min(2000, int(duration_ms))) if duration_ms is not None else None
+        clamped_dur = (0 if duration_ms <= 0 else max(50, min(2000, int(duration_ms)))) if duration_ms is not None else None
         tracker_coordinator.manual_jog("azimuth", 1, duration_ms=clamped_dur)
         return tracker_coordinator.state.motors.model_dump()
     except ValueError as e:
