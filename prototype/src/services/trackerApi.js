@@ -181,9 +181,10 @@ class TrackerWebSocketService {
     return res.json().catch(() => ({}));
   }
 
-  async jogAzimuth(direction) {
+  async jogAzimuth(direction, durationMs = null) {
     const endpoint = direction > 0 ? 'right' : direction < 0 ? 'left' : 'stop';
-    const res = await fetch(`${BACKEND_API_URL}/api/motors/azimuth/${endpoint}`, { method: 'POST' });
+    const qs = direction !== 0 && durationMs ? `?duration_ms=${encodeURIComponent(durationMs)}` : '';
+    const res = await fetch(`${BACKEND_API_URL}/api/motors/azimuth/${endpoint}${qs}`, { method: 'POST' });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
     return body;

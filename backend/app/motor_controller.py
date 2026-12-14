@@ -336,6 +336,7 @@ class MotorController:
         step: float = 1.0,
         esp32_connected: bool = False,
         emergency_stop_active: bool = False,
+        duration_ms: Optional[int] = None,
     ) -> Tuple[MotorState, PanelData, Optional[str], Optional[str]]:
         """
         Applies safety-checked manual motor control in MANUAL mode.
@@ -351,7 +352,8 @@ class MotorController:
 
         serial_cmd: Optional[str] = None
         if axis == "azimuth":
-            est_step = settings.AZ_ESTIMATED_DEG_PER_SEC * (settings.AZ_PULSE_MS / 1000.0)
+            pulse_ms = duration_ms if duration_ms is not None else settings.AZ_PULSE_MS
+            est_step = settings.AZ_ESTIMATED_DEG_PER_SEC * (pulse_ms / 1000.0)
             if direction > 0:
                 raw_dir = "LEFT" if settings.AZIMUTH_REVERSE else "RIGHT"
                 if settings.MOTOR_ENABLED:
@@ -362,7 +364,7 @@ class MotorController:
                     )
                     self._record_azimuth_pulse(est_step if raw_dir == "RIGHT" else -est_step)
                     self.azimuth_state = raw_dir
-                    serial_cmd = f"CMD,AZ,{raw_dir}"
+                    serial_cmd = f"CMD,AZ,{raw_dir},{pulse_ms}" if duration_ms is not None else f"CMD,AZ,{raw_dir}"
                 else:
                     self.azimuth_command = settings.AZ_NEUTRAL
                     self.azimuth_state = f"WOULD MOVE {raw_dir}"
@@ -376,7 +378,7 @@ class MotorController:
                     )
                     self._record_azimuth_pulse(-est_step if raw_dir == "LEFT" else est_step)
                     self.azimuth_state = raw_dir
-                    serial_cmd = f"CMD,AZ,{raw_dir}"
+                    serial_cmd = f"CMD,AZ,{raw_dir},{pulse_ms}" if duration_ms is not None else f"CMD,AZ,{raw_dir}"
                 else:
                     self.azimuth_command = settings.AZ_NEUTRAL
                     self.azimuth_state = f"WOULD MOVE {raw_dir}"

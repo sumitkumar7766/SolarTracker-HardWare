@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Play,
   Pause,
@@ -56,6 +56,51 @@ export const ControlPanel = () => {
 
   const [manualStepDeg, setManualStepDeg] = useState(5);
   const canManualControl = trackingMode !== 'AUTO' && !emergencyStopActive && esp32Connected;
+  const holdTimeoutRef = useRef(null);
+  const holdIntervalRef = useRef(null);
+  const activeHoldAxisRef = useRef(null);
+
+  const stopContinuousHold = useCallback(() => {
+    if (holdTimeoutRef.current) {
+      clearTimeout(holdTimeoutRef.current);
+      holdTimeoutRef.current = null;
+    }
+    if (holdIntervalRef.current) {
+      clearInterval(holdIntervalRef.current);
+      holdIntervalRef.current = null;
+    }
+    if (activeHoldAxisRef.current === 'azimuth') {
+      manualJog('azimuth', 0);
+    }
+    activeHoldAxisRef.current = null;
+  }, [manualJog]);
+
+  useEffect(() => {
+    return () => stopContinuousHold();
+  }, [stopContinuousHold]);
+
+  const startContinuousHold = useCallback(
+    (axis, direction) => {
+      if (!canManualControl) return;
+      stopContinuousHold();
+      activeHoldAxisRef.current = axis;
+
+      // Immediate single-step / pulse on press
+      manualJog(axis, direction, manualStepDeg);
+
+      // After 250ms hold, continuously rotate fast until released
+      holdTimeoutRef.current = setTimeout(() => {
+        const repeatMs = axis === 'azimuth' ? 220 : 120;
+        const holdDurationMs = axis === 'azimuth' ? 450 : null;
+        holdIntervalRef.current = setInterval(() => {
+          manualJog(axis, direction, manualStepDeg, holdDurationMs);
+        }, repeatMs);
+      }, 250);
+    },
+    [canManualControl, manualJog, manualStepDeg, stopContinuousHold]
+  );
+
+  const isAutoTrackingRunning =
     trackingRequested &&
     trackingMode === 'AUTO' &&
     !emergencyStopActive &&
@@ -248,31 +293,37 @@ export const ControlPanel = () => {
           )}
 
           <div
-            className={`flex flex-col items-center justify-center gap-1.5 py-1 ${
+            className={`flex flex-col items-center justify-center gap-1.5 py-1 select-none ${
               !canManualControl ? 'opacity-40 pointer-events-none' : ''
             }`}
           >
             <button
-              onClick={() => manualJog('elevation', 1, manualStepDeg)}
+              onPointerDown={(e) => { e.preventDefault(); startContinuousHold('elevation', 1); }}
+              onPointerUp={stopContinuousHold}
+              onPointerLeave={stopContinuousHold}
+              onPointerCancel={stopContinuousHold}
               disabled={!canManualControl}
-              className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-              title={`Rotate Elevation UP (+${manualStepDeg}°)`}
+              className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed touch-none"
+              title={`Tap (+${manualStepDeg}°) or Hold for fast continuous UP`}
             >
               <ArrowUp className="w-5 h-5" />
             </button>
 
             <div className="flex items-center gap-2">
               <button
-                onClick={() => manualJog('azimuth', -1)}
+                onPointerDown={(e) => { e.preventDefault(); startContinuousHold('azimuth', -1); }}
+                onPointerUp={stopContinuousHold}
+                onPointerLeave={stopContinuousHold}
+                onPointerCancel={stopContinuousHold}
                 disabled={!canManualControl}
-                className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-                title="Rotate Azimuth LEFT"
+                className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed touch-none"
+                title="Tap or Hold for fast continuous LEFT"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
 
               <button
-                onClick={() => manualJog('azimuth', 0)}
+                onClick={() => { stopContinuousHold(); manualJog('azimuth', 0); }}
                 disabled={!canManualControl}
                 className="w-10 h-10 rounded-xl bg-indigo-100/70 hover:bg-indigo-200 flex items-center justify-center text-[10px] font-bold text-indigo-700 cursor-pointer"
                 title="Stop Azimuth Motor"
@@ -281,23 +332,32 @@ export const ControlPanel = () => {
               </button>
 
               <button
-                onClick={() => manualJog('azimuth', 1)}
+                onPointerDown={(e) => { e.preventDefault(); startContinuousHold('azimuth', 1); }}
+                onPointerUp={stopContinuousHold}
+                onPointerLeave={stopContinuousHold}
+                onPointerCancel={stopContinuousHold}
                 disabled={!canManualControl}
-                className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-                title="Rotate Azimuth RIGHT"
+                className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed touch-none"
+                title="Tap or Hold for fast continuous RIGHT"
               >
                 <ArrowRight className="w-5 h-5" />
               </button>
             </div>
 
             <button
-              onClick={() => manualJog('elevation', -1, manualStepDeg)}
+              onPointerDown={(e) => { e.preventDefault(); startContinuousHold('elevation', -1); }}
+              onPointerUp={stopContinuousHold}
+              onPointerLeave={stopContinuousHold}
+              onPointerCancel={stopContinuousHold}
               disabled={!canManualControl}
-              className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-              title={`Rotate Elevation DOWN (-${manualStepDeg}°)`}
+              className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed touch-none"
+              title={`Tap (-${manualStepDeg}°) or Hold for fast continuous DOWN`}
             >
               <ArrowDown className="w-5 h-5" />
             </button>
+          </div>
+          <div className="mt-1.5 text-center text-[9px] text-slate-500">
+            Tap for 1 step · Hold arrow for fast continuous rotation
           </div>
           <div className="mt-2 text-center text-[10px] font-mono text-indigo-800 font-semibold">
             {motorRotation.rotation_summary}

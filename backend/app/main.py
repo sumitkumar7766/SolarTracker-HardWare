@@ -289,18 +289,20 @@ def reset_rotation_counters():
 
 
 @app.post("/api/motors/azimuth/left")
-def azimuth_jog_left():
+def azimuth_jog_left(duration_ms: int | None = None):
     try:
-        tracker_coordinator.manual_jog("azimuth", -1)
+        clamped_dur = max(50, min(2000, int(duration_ms))) if duration_ms is not None else None
+        tracker_coordinator.manual_jog("azimuth", -1, duration_ms=clamped_dur)
         return tracker_coordinator.state.motors.model_dump()
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.post("/api/motors/azimuth/right")
-def azimuth_jog_right():
+def azimuth_jog_right(duration_ms: int | None = None):
     try:
-        tracker_coordinator.manual_jog("azimuth", 1)
+        clamped_dur = max(50, min(2000, int(duration_ms))) if duration_ms is not None else None
+        tracker_coordinator.manual_jog("azimuth", 1, duration_ms=clamped_dur)
         return tracker_coordinator.state.motors.model_dump()
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

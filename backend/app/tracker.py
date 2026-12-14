@@ -610,7 +610,7 @@ class SolarTrackerCoordinator:
         self._sync_serial_events()
         self._schedule_broadcast()
 
-    def manual_jog(self, axis: str, direction: int, step: float = 5.0):
+    def manual_jog(self, axis: str, direction: int, step: float = 5.0, duration_ms: int | None = None):
         """Commands a safety-checked manual jog. Auto-switches STOPPED -> MANUAL if safe."""
         if self.state.system.emergency_stop_active:
             raise ValueError("Emergency Stop is latched. Reset Emergency Stop first.")
@@ -628,6 +628,7 @@ class SolarTrackerCoordinator:
             step=step,
             esp32_connected=self.state.system.esp32_connected,
             emergency_stop_active=self.state.system.emergency_stop_active,
+            duration_ms=duration_ms,
         )
         self.state.motors = motor_state
         self.state.panel = panel_data

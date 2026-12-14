@@ -62,9 +62,10 @@
 // ---------------- MOTOR SETTINGS ----------------
 
 int azNeutralUs = 1500;
-int azSpeedUs = 40;
+int azSpeedUs = 80;
 
-unsigned long azPulseDurationMs = 250UL;
+unsigned long azPulseDurationMs = 350UL;
+unsigned long activePulseDurationMs = 350UL;
 
 int elevationMinDeg = 10;
 int elevationMaxDeg = 170;
@@ -249,8 +250,8 @@ void loop() {
 
   if (
     azPulseActive &&
-    azPulseDurationMs > 0 &&
-    currentMillis - azPulseStartMs >= azPulseDurationMs
+    activePulseDurationMs > 0 &&
+    currentMillis - azPulseStartMs >= activePulseDurationMs
   ) {
 
     stopAzimuthMotor();
@@ -724,8 +725,8 @@ void startAzimuthMove(int direction) {
   );
 
   azPulseStartMs = millis();
-
-  azPulseActive = (azPulseDurationMs > 0);
+  activePulseDurationMs = azPulseDurationMs;
+  azPulseActive = (activePulseDurationMs > 0);
 
   isMotorWatchdogArmed = true;
 }
@@ -741,6 +742,7 @@ void stopAzimuthMotor() {
   servoAzimuth.writeMicroseconds(azNeutralUs);
 
   azPulseActive = false;
+  isMotorWatchdogArmed = false;
 }
 
 // ================================================================
@@ -822,21 +824,29 @@ void processSerialCommand(const String& cmd) {
     return;
   }
 
-  // AZIMUTH LEFT
+  // AZIMUTH LEFT (supports CMD,AZ,LEFT or CMD,AZ,LEFT,<ms>)
 
-  if (cmd == "CMD,AZ,LEFT") {
+  if (cmd == "CMD,AZ,LEFT" || cmd.startsWith("CMD,AZ,LEFT,")) {
 
     startAzimuthMove(-1);
+    if (cmd.startsWith("CMD,AZ,LEFT,")) {
+      activePulseDurationMs = (unsigned long)constrain(cmd.substring(12).toInt(), 50, 2000);
+      azPulseActive = true;
+    }
 
     Serial.println("ACK,AZ,LEFT");
     return;
   }
 
-  // AZIMUTH RIGHT
+  // AZIMUTH RIGHT (supports CMD,AZ,RIGHT or CMD,AZ,RIGHT,<ms>)
 
-  if (cmd == "CMD,AZ,RIGHT") {
+  if (cmd == "CMD,AZ,RIGHT" || cmd.startsWith("CMD,AZ,RIGHT,")) {
 
     startAzimuthMove(1);
+    if (cmd.startsWith("CMD,AZ,RIGHT,")) {
+      activePulseDurationMs = (unsigned long)constrain(cmd.substring(13).toInt(), 50, 2000);
+      azPulseActive = true;
+    }
 
     Serial.println("ACK,AZ,RIGHT");
     return;
@@ -852,21 +862,27 @@ void processSerialCommand(const String& cmd) {
     return;
   }
 
-  // ELEVATION UP
+  // ELEVATION UP (supports CMD,EL,UP or CMD,EL,UP,<deg>)
 
-  if (cmd == "CMD,EL,UP") {
+  if (cmd == "CMD,EL,UP" || cmd.startsWith("CMD,EL,UP,")) {
 
-    stepElevation(elevationStepDeg);
+    int stepAmt = cmd.startsWith("CMD,EL,UP,")
+      ? constrain(cmd.substring(10).toInt(), 1, 30)
+      : elevationStepDeg;
+    stepElevation(stepAmt);
 
     Serial.println("ACK,EL,UP");
     return;
   }
 
-  // ELEVATION DOWN
+  // ELEVATION DOWN (supports CMD,EL,DOWN or CMD,EL,DOWN,<deg>)
 
-  if (cmd == "CMD,EL,DOWN") {
+  if (cmd == "CMD,EL,DOWN" || cmd.startsWith("CMD,EL,DOWN,")) {
 
-    stepElevation(-elevationStepDeg);
+    int stepAmt = cmd.startsWith("CMD,EL,DOWN,")
+      ? constrain(cmd.substring(12).toInt(), 1, 30)
+      : elevationStepDeg;
+    stepElevation(-stepAmt);
 
     Serial.println("ACK,EL,DOWN");
     return;
