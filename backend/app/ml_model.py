@@ -1,13 +1,16 @@
 """
 ML Model Inference Engine
-Loads trained solar_tracker_model.pkl and features.pkl
-Computes dual-axis correction angles without retraining
+Loads pre-trained solar_tracker_model.pkl and features.pkl without retraining.
+Validates every input feature strictly; never invents missing values.
+Advisory predictions are kept separate from 4-LDR motor control.
 """
 import os
+import math
 import joblib
 import numpy as np
 import pandas as pd
 from .config import settings
+
 
 class MLInferenceEngine:
     def __init__(self):
@@ -28,29 +31,39 @@ class MLInferenceEngine:
             self.feature_names = joblib.load(settings.FEATURES_PATH)
             self.is_loaded = True
             print(f"[ML] Successfully loaded model from {settings.MODEL_PATH}")
-            print(f"[ML] Verified {len(self.feature_names)} features in features.pkl")
+            print(f"[ML] Verified {len(self.feature_names)} features in exact order: {self.feature_names}")
         except Exception as e:
             self.is_loaded = False
             print(f"[ML ERROR] Failed to load model assets: {e}")
 
+    def validate_features(self, feature_dict: dict) -> list[str]:
+        """Returns list of missing or invalid feature names without fabricating values."""
+        if not self.feature_names:
+            return ["features.pkl not loaded"]
+        invalid = []
+        for col in self.feature_names:
+            val = feature_dict.get(col)
+            if val is None or not isinstance(val, (int, float, np.number)) or not math.isfinite(float(val)):
+                invalid.append(col)
+        return invalid
+
     def predict(self, feature_dict: dict) -> tuple[float, float]:
         """
-        Runs inference on single sample feature dictionary.
+        Validates all 20 features in exact features.pkl order and runs inference.
         Returns:
             (predicted_azimuth_residual_deg, predicted_elevation_residual_deg)
         """
         if not self.is_loaded or self.model is None:
             raise RuntimeError("ML model is not loaded.")
 
-        # Ensure all expected features are present
-        missing = [f for f in self.feature_names if f not in feature_dict]
-        if missing:
-            raise ValueError(f"Missing required model features: {missing}")
+        invalid = self.validate_features(feature_dict)
+        if invalid:
+            raise ValueError(f"Missing or invalid model inputs: {', '.join(invalid)}")
 
-        # Construct single-row DataFrame in exact order
-        X = pd.DataFrame([[feature_dict[col] for col in self.feature_names]], columns=self.feature_names)
+        # Construct single-row DataFrame preserving exact feature order from features.pkl
+        ordered_row = [float(feature_dict[col]) for col in self.feature_names]
+        X = pd.DataFrame([ordered_row], columns=self.feature_names)
 
-        # Check for NaN / Inf
         if X.isnull().values.any() or np.isinf(X.values).any():
             raise ValueError("Input feature vector contains NaN or infinite values.")
 
@@ -58,6 +71,10 @@ class MLInferenceEngine:
         az_residual = float(preds[0, 0])
         el_residual = float(preds[0, 1])
 
+        if not (math.isfinite(az_residual) and math.isfinite(el_residual)):
+            raise ValueError("Model returned non-finite predictions.")
+
         return round(az_residual, 3), round(el_residual, 3)
+
 
 ml_engine = MLInferenceEngine()

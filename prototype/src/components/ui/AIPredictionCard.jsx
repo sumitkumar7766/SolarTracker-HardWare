@@ -1,18 +1,9 @@
 import React from 'react';
-import {
-  BrainCircuit,
-  Sparkles,
-  TrendingUp,
-  ArrowRight,
-  ShieldCheck,
-  Zap,
-  CheckCircle,
-} from 'lucide-react';
+import { BrainCircuit, Sparkles, TrendingUp, CheckCircle, AlertCircle } from 'lucide-react';
 import { useSimulation } from '../../context/SimulationContext';
 
 export const AIPredictionCard = () => {
   const {
-    panelAzimuth,
     estimatedPanelAzimuth,
     panelElevationDeg,
     power,
@@ -20,42 +11,47 @@ export const AIPredictionCard = () => {
     targetPanelElevation,
     azimuthCorrection,
     elevationCorrection,
-    aiPredictedPower,
-    aiConfidence,
+    mlValid,
+    mlStatus,
+    modelLoaded,
     aiDecision,
-    expectedGain,
-    movementCost,
+    config,
   } = useSimulation();
 
-  const isOptimal = aiDecision.includes('HOLD') || aiDecision.includes('OPTIMAL') || aiDecision.includes('LOCKED');
+  const isOptimal = aiDecision.includes('Aligned') || aiDecision.includes('LOCKED');
 
   return (
     <div className="glass-card rounded-2xl p-4 sm:p-5">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-xl bg-purple-50 border border-purple-100 flex items-center justify-center text-purple-600">
             <BrainCircuit className="w-4 h-4" />
           </div>
           <div>
             <h2 className="text-sm font-bold text-slate-900 leading-tight">
-              AI Predictive Tracking Engine
+              AI Predictive Engine & 4-LDR Motor Decision
             </h2>
             <span className="text-[10px] font-bold text-purple-600 uppercase tracking-wide">
-              Gradient Boosting ML Model (solar_tracker_model.pkl)
+              solar_tracker_model.pkl (20 Validated Features — Advisory Telemetry Only)
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 border border-purple-200 text-purple-700 text-xs font-bold">
-          <Sparkles className="w-3.5 h-3.5 text-purple-500" />
-          <span>Confidence: {aiConfidence}%</span>
+        <div
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-bold ${
+            mlValid
+              ? 'bg-purple-50 border-purple-200 text-purple-700'
+              : 'bg-amber-50 border-amber-200 text-amber-800'
+          }`}
+        >
+          {mlValid ? <Sparkles className="w-3.5 h-3.5 text-purple-500" /> : <AlertCircle className="w-3.5 h-3.5 text-amber-500" />}
+          <span>{modelLoaded ? mlStatus : 'MODEL NOT LOADED'}</span>
         </div>
       </div>
 
-      {/* Main AI Decision Callout Banner */}
+      {/* Main Decision Banner */}
       <div
-        className={`p-3 rounded-xl border mb-3 flex items-center justify-between ${
+        className={`p-3 rounded-xl border mb-3 flex flex-wrap items-center justify-between gap-3 ${
           isOptimal
             ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
             : 'bg-indigo-50/80 border-indigo-200 text-indigo-900'
@@ -69,7 +65,7 @@ export const AIPredictionCard = () => {
           )}
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-              Tracking Decision
+              4-LDR Motor Control Decision (Sun Gate ≥ {config.min_sun_elevation_deg}°)
             </span>
             <span className="text-xs sm:text-sm font-extrabold">{aiDecision}</span>
           </div>
@@ -77,71 +73,69 @@ export const AIPredictionCard = () => {
 
         <div className="text-right">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-            ML Residuals (Correction)
+            ML Residuals (Advisory Only)
           </span>
           <span className="font-mono font-extrabold text-xs sm:text-sm text-purple-700">
-            ΔAz: {azimuthCorrection > 0 ? '+' : ''}{azimuthCorrection.toFixed(2)}° | ΔEl: {elevationCorrection > 0 ? '+' : ''}{elevationCorrection.toFixed(2)}°
+            {mlValid && azimuthCorrection !== null && elevationCorrection !== null
+              ? `ΔAz: ${azimuthCorrection > 0 ? '+' : ''}${azimuthCorrection.toFixed(2)}° | ΔEl: ${
+                  elevationCorrection > 0 ? '+' : ''
+                }${elevationCorrection.toFixed(2)}°`
+              : 'Unavailable (Missing/Invalid Inputs)'}
           </span>
         </div>
       </div>
 
-      {/* Predicted Coordinates & Energy Comparison Grid */}
+      {/* Advisory ML Coordinates vs Hardware Panel Position */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        {/* Current vs Target Azimuth */}
         <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
           <span className="text-[10px] font-semibold text-slate-500 uppercase">
-            Target Azimuth
+            ML Advisory Azimuth
           </span>
           <div className="font-mono text-sm font-bold text-slate-800 mt-0.5">
-            {targetPanelAzimuth.toFixed(1)}°
+            {mlValid && targetPanelAzimuth !== null ? `${targetPanelAzimuth.toFixed(1)}°` : '--'}
           </div>
           <span className="text-[9px] text-slate-400">
-            Panel: {panelAzimuth.toFixed(1)}°
+            Est. Panel (No Encoder): {estimatedPanelAzimuth !== null ? `${estimatedPanelAzimuth.toFixed(1)}°` : '--'}
           </span>
         </div>
 
-        {/* Current vs Target Elevation */}
         <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
           <span className="text-[10px] font-semibold text-slate-500 uppercase">
-            Target Elevation
+            ML Advisory Elevation
           </span>
           <div className="font-mono text-sm font-bold text-slate-800 mt-0.5">
-            {targetPanelElevation.toFixed(1)}°
+            {mlValid && targetPanelElevation !== null ? `${targetPanelElevation.toFixed(1)}°` : '--'}
           </div>
           <span className="text-[9px] text-slate-400">
-            Current Panel: {panelElevationDeg.toFixed(1)}°
+            Cmd Panel El: {panelElevationDeg.toFixed(1)}°
           </span>
         </div>
 
-        {/* Predicted Generation */}
         <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
           <span className="text-[10px] font-semibold text-slate-500 uppercase">
-            Generation
+            Measured Power (INA260)
           </span>
           <div className="font-mono text-sm font-bold text-indigo-600 mt-0.5">
-            {power !== null ? `${power} W` : '--'}
+            {power !== null ? `${power.toFixed(2)} W` : '--'}
           </div>
-          <span className="text-[9px] text-slate-400">
-            Active Power Telemetry
-          </span>
+          <span className="text-[9px] text-slate-400">Real Hardware Bus</span>
         </div>
 
-        {/* Slew Energy Cost */}
         <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
           <span className="text-[10px] font-semibold text-slate-500 uppercase">
-            Actuator Slew Cost
+            4-LDR Dead Zones
           </span>
           <div className="font-mono text-sm font-bold text-slate-700 mt-0.5">
-            {movementCost} W
+            ±{config.az_deadzone} / ±{config.el_deadzone}
           </div>
-          <span className="text-[9px] text-slate-400">
-            Deadband: ±1.0°
-          </span>
+          <span className="text-[9px] text-slate-400">ADC Counts (Az / El)</span>
         </div>
       </div>
 
-      <div className="mt-3 pt-2 text-[10px] text-slate-400 flex items-center justify-between border-t border-slate-100">
-        <span>* REAL AI MODEL: Dual-residual prediction with Gradient Boosting Regressor (20 features).</span>
+      <div className="mt-3 pt-2 text-[10px] text-slate-400 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100">
+        <span>
+          * Physical motor actuation is governed strictly by Sun Elevation ≥ {config.min_sun_elevation_deg}° and valid 4-LDR feedback.
+        </span>
         <span className="font-mono font-semibold text-purple-600">Model: solar_tracker_model.pkl</span>
       </div>
     </div>

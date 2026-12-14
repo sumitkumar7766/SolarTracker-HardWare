@@ -1,4 +1,4 @@
-// WebSocket service connecting the frontend to FastAPI backend (/ws)
+// WebSocket & REST API service connecting the existing frontend to FastAPI backend
 const BACKEND_WS_URL = import.meta.env.VITE_WS_URL || 'ws://127.0.0.1:8000/ws';
 const BACKEND_API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
@@ -103,35 +103,98 @@ class TrackerWebSocketService {
     this.setStatus('DISCONNECTED');
   }
 
-  // REST API helpers
+  // REST Query Helpers
+  async getTrackerState() {
+    const res = await fetch(`${BACKEND_API_URL}/api/tracker`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  async getConfig() {
+    const res = await fetch(`${BACKEND_API_URL}/api/config`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  async updateConfig(payload) {
+    const res = await fetch(`${BACKEND_API_URL}/api/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  async getSerialPorts() {
+    const res = await fetch(`${BACKEND_API_URL}/api/serial/ports`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  async reconnectSerial(port) {
+    const res = await fetch(`${BACKEND_API_URL}/api/serial/reconnect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ port }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  // REST Command Helpers
   async startTracking() {
-    return fetch(`${BACKEND_API_URL}/api/tracker/start`, { method: 'POST' });
+    const res = await fetch(`${BACKEND_API_URL}/api/tracker/start`, { method: 'POST' });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+    return body;
   }
 
   async stopTracking() {
-    return fetch(`${BACKEND_API_URL}/api/tracker/stop`, { method: 'POST' });
+    const res = await fetch(`${BACKEND_API_URL}/api/tracker/stop`, { method: 'POST' });
+    return res.json().catch(() => ({}));
   }
 
   async setMode(mode) {
-    return fetch(`${BACKEND_API_URL}/api/tracker/mode`, {
+    const res = await fetch(`${BACKEND_API_URL}/api/tracker/mode`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mode }),
     });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+    return body;
   }
 
   async emergencyStop() {
-    return fetch(`${BACKEND_API_URL}/api/motors/stop`, { method: 'POST' });
+    const res = await fetch(`${BACKEND_API_URL}/api/motors/stop`, { method: 'POST' });
+    return res.json().catch(() => ({}));
+  }
+
+  async resetEmergencyStop() {
+    const res = await fetch(`${BACKEND_API_URL}/api/motors/emergency-reset`, { method: 'POST' });
+    return res.json().catch(() => ({}));
+  }
+
+  async resetRotation() {
+    const res = await fetch(`${BACKEND_API_URL}/api/motors/reset-rotation`, { method: 'POST' });
+    return res.json().catch(() => ({}));
   }
 
   async jogAzimuth(direction) {
     const endpoint = direction > 0 ? 'right' : direction < 0 ? 'left' : 'stop';
-    return fetch(`${BACKEND_API_URL}/api/motors/azimuth/${endpoint}`, { method: 'POST' });
+    const res = await fetch(`${BACKEND_API_URL}/api/motors/azimuth/${endpoint}`, { method: 'POST' });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+    return body;
   }
 
   async jogElevation(direction) {
     const endpoint = direction > 0 ? 'up' : direction < 0 ? 'down' : 'stop';
-    return fetch(`${BACKEND_API_URL}/api/motors/elevation/${endpoint}`, { method: 'POST' });
+    const res = await fetch(`${BACKEND_API_URL}/api/motors/elevation/${endpoint}`, { method: 'POST' });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+    return body;
   }
 }
 

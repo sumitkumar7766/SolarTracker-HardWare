@@ -502,21 +502,22 @@ export const SolarTrackerCanvas = () => {
     elevation,
     rawSunAzimuth,
     rawSunElevation,
-    panelAzimuth,
+    sunTrackingEligible,
+    sunValid,
     estimatedPanelAzimuth,
     panelElevationDeg,
-    azimuthError,
-    elevationError,
+    horizontalLdrError,
+    verticalLdrError,
     isAligned,
     targetPanelAzimuth,
     targetPanelElevation,
     azimuthCorrection,
     elevationCorrection,
+    mlValid,
     motorAzimuthStatus,
     motorElevationStatus,
-    systemStatusText,
-    trackingEfficiency,
-    power,
+    motorRotation,
+    ldr,
     simulationRunning,
     simulationPaused,
     trackingMode,
@@ -696,27 +697,43 @@ export const SolarTrackerCanvas = () => {
           </div>
 
           <div className="space-y-1.5 font-mono text-[11px] pt-1">
-            {/* Real Sun Position (pvlib) */}
+            {/* Independent Sun Position (pvlib) */}
             <div className="flex items-center justify-between gap-3 bg-amber-50/70 px-2 py-1 rounded-lg border border-amber-200/60">
               <span className="text-amber-800 font-bold flex items-center gap-1">
                 <span>☀️</span> Sun (pvlib):
               </span>
               <span className="font-semibold text-slate-800">
-                Az: {rawSunAzimuth.toFixed(1)}° | El: {rawSunElevation.toFixed(1)}°
+                {sunValid && rawSunAzimuth !== null && rawSunElevation !== null
+                  ? `Az: ${rawSunAzimuth.toFixed(1)}° | El: ${rawSunElevation.toFixed(1)}°`
+                  : 'Unavailable'}
               </span>
             </div>
 
-            {/* Independent Solar Panel Position (Real LDR & Motor) */}
+            {/* Sun Elevation >= 30° Eligibility */}
+            <div
+              className={`flex items-center justify-between gap-3 px-2 py-1 rounded-lg border ${
+                sunTrackingEligible
+                  ? 'bg-emerald-50/70 border-emerald-200/60 text-emerald-800'
+                  : 'bg-amber-50/90 border-amber-300/70 text-amber-900'
+              }`}
+            >
+              <span className="font-bold">Sun Gate (≥30°):</span>
+              <span className="font-semibold">
+                {sunTrackingEligible ? 'ELIGIBLE' : 'PAUSED (<30°)'}
+              </span>
+            </div>
+
+            {/* Independent Solar Panel Hardware State */}
             <div className="flex items-center justify-between gap-3 bg-indigo-50/70 px-2 py-1 rounded-lg border border-indigo-200/60">
               <span className="text-indigo-800 font-bold flex items-center gap-1">
                 <span>🔲</span> Panel:
               </span>
               <span className="font-semibold text-slate-800">
-                Az: {panelAzimuth.toFixed(1)}° | El: {panelElevationDeg.toFixed(1)}°
+                Est Az: {estimatedPanelAzimuth !== null ? `${estimatedPanelAzimuth.toFixed(1)}°` : '--'} | Cmd El: {panelElevationDeg.toFixed(1)}°
               </span>
             </div>
 
-            {/* Tracking Angular Error & Alignment */}
+            {/* 4-LDR Differential Feedback */}
             <div
               className={`flex items-center justify-between gap-3 px-2 py-1 rounded-lg border ${
                 isAligned
@@ -725,39 +742,37 @@ export const SolarTrackerCanvas = () => {
               }`}
             >
               <span className="font-bold flex items-center gap-1">
-                <span>{isAligned ? '✅' : '📐'}</span> {isAligned ? 'Aligned:' : 'Misaligned:'}
+                <span>{isAligned ? '✅' : '📐'}</span> 4-LDR Err:
               </span>
               <span className="font-semibold">
-                ΔAz: {azimuthError > 0 ? '+' : ''}{azimuthError.toFixed(1)}° | ΔEl: {elevationError > 0 ? '+' : ''}{elevationError.toFixed(1)}°
+                {ldr.is_valid && horizontalLdrError !== null && verticalLdrError !== null
+                  ? `H: ${horizontalLdrError >= 0 ? '+' : ''}${horizontalLdrError} | V: ${verticalLdrError >= 0 ? '+' : ''}${verticalLdrError}`
+                  : 'Waiting / Invalid'}
               </span>
             </div>
 
-            {/* Target Panel Position */}
-            <div className="flex items-center justify-between gap-3 bg-slate-50 px-2 py-1 rounded-lg border border-slate-200/60">
-              <span className="text-slate-600 font-semibold flex items-center gap-1">
-                <span>🎯</span> ML Target:
-              </span>
-              <span className="font-semibold text-slate-800">
-                Az: {targetPanelAzimuth.toFixed(1)}° | El: {targetPanelElevation.toFixed(1)}°
-              </span>
-            </div>
-
-            {/* ML Residual Correction */}
+            {/* Advisory ML Residual Correction */}
             <div className="flex items-center justify-between gap-3 bg-purple-50/60 px-2 py-1 rounded-lg border border-purple-200/60">
               <span className="text-purple-700 font-semibold flex items-center gap-1">
-                <span>⚙️</span> ML Residual:
+                <span>⚙️</span> ML (Adv):
               </span>
               <span className="font-semibold text-purple-900">
-                ΔAz: {azimuthCorrection > 0 ? '+' : ''}{azimuthCorrection.toFixed(1)}° | ΔEl: {elevationCorrection > 0 ? '+' : ''}{elevationCorrection.toFixed(1)}°
+                {mlValid && azimuthCorrection !== null && elevationCorrection !== null && targetPanelAzimuth !== null && targetPanelElevation !== null
+                  ? `ΔAz ${azimuthCorrection > 0 ? '+' : ''}${azimuthCorrection.toFixed(1)}° | ΔEl ${elevationCorrection > 0 ? '+' : ''}${elevationCorrection.toFixed(1)}°`
+                  : 'Skipped / Incomplete'}
               </span>
             </div>
 
-            {/* Live Motor Commands */}
+            {/* Live Motor Commands & Rotation Summary */}
             <div className="flex items-center justify-between gap-3 px-2 py-0.5 text-[10px] text-slate-500">
               <span>Motors:</span>
               <span className="font-bold text-slate-700">
                 Az: {motorAzimuthStatus} | El: {motorElevationStatus}
               </span>
+            </div>
+            <div className="flex items-center justify-between gap-3 px-2 py-0.5 text-[10px] text-emerald-700 bg-emerald-50/70 rounded-md">
+              <span className="font-semibold">Rotated:</span>
+              <span className="font-bold">{motorRotation.rotation_summary}</span>
             </div>
           </div>
         </div>

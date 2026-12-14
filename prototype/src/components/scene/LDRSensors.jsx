@@ -2,10 +2,10 @@ import React from 'react';
 import { useSimulation } from '../../context/SimulationContext';
 
 const LDR_POSITIONS = {
-  tl: { pos: [-1.82, 1.08, 0.08], name: 'LDR Top-Left', code: 'TL', gpio: 'GPIO 32' },
-  tr: { pos: [1.82, 1.08, 0.08], name: 'LDR Top-Right', code: 'TR', gpio: 'GPIO 33' },
-  bl: { pos: [-1.82, -1.08, 0.08], name: 'LDR Bottom-Left', code: 'BL', gpio: 'GPIO 34' },
-  br: { pos: [1.82, -1.08, 0.08], name: 'LDR Bottom-Right', code: 'BR', gpio: 'GPIO 35' },
+  top: { pos: [0, 1.15, 0.08], name: 'Top LDR', code: 'TOP', gpio: 'GPIO 34' },
+  bottom: { pos: [0, -1.15, 0.08], name: 'Bottom LDR', code: 'BOT', gpio: 'GPIO 35' },
+  left: { pos: [-1.85, 0, 0.08], name: 'Left LDR', code: 'LEFT', gpio: 'GPIO 32' },
+  right: { pos: [1.85, 0, 0.08], name: 'Right LDR', code: 'RIGHT', gpio: 'GPIO 33' },
 };
 
 export const LDRSensors = ({ onClick }) => {
@@ -30,8 +30,7 @@ export const LDRSensors = ({ onClick }) => {
         specs: [
           { label: 'Identifier', value: info.code },
           { label: 'ESP32 Channel', value: info.gpio },
-          { label: 'Live ADC Value', value: `${ldr[key]} counts` },
-          { label: 'Calculated Lux', value: `~${(ldr[key] * 2.4).toFixed(0)} Lux` },
+          { label: 'Live ADC Value', value: ldr[key] !== null && ldr[key] !== undefined ? `${ldr[key]} counts` : '--' },
           { label: 'Peak Spectral Sensitivity', value: '540 nm (Visible Green/Yellow)' },
           { label: 'Response Time', value: '20 ms' },
         ],
@@ -45,7 +44,7 @@ export const LDRSensors = ({ onClick }) => {
     <group name="LDRSensorsGroup">
       {Object.entries(LDR_POSITIONS).map(([key, info]) => {
         const val = ldr[key];
-        const isHot = val > 2000;
+        const isHot = typeof val === 'number' && val > 2000;
         const isHovered = hoveredComponentId === `ldr_${key}`;
 
         return (
@@ -112,7 +111,7 @@ export const LDRSensors = ({ onClick }) => {
             </mesh>
 
             {/* Directional shadow baffle wall */}
-            <mesh position={[key.includes('l') ? 0.12 : -0.12, 0, 0.04]} castShadow>
+            <mesh position={[key === 'left' ? 0.12 : key === 'right' ? -0.12 : 0, key === 'top' ? -0.12 : key === 'bottom' ? 0.12 : 0, 0.04]} castShadow>
               <boxGeometry args={[0.015, 0.18, 0.06]} />
               <meshStandardMaterial color="#334155" roughness={0.5} />
             </mesh>

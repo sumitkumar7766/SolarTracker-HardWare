@@ -15,13 +15,11 @@ import { useSimulation } from '../../context/SimulationContext';
 
 export const Header = ({ activeTab, setActiveTab }) => {
   const {
-    simulationRunning,
-    simulationPaused,
+    trackingRequested,
+    emergencyStopActive,
     startSimulation,
     pauseSimulation,
     resetSimulation,
-    trackingMode,
-    battery,
     backendStatus,
     esp32Connected,
   } = useSimulation();
@@ -110,11 +108,12 @@ export const Header = ({ activeTab, setActiveTab }) => {
 
             {/* Quick Play/Pause/Reset Controls */}
             <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
-              {!simulationRunning ? (
+              {!trackingRequested ? (
                 <button
                   onClick={startSimulation}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
-                  title="Start Autonomous AI Solar Tracking"
+                  disabled={emergencyStopActive}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+                  title="Start Automatic 4-LDR Solar Tracking"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   <span className="hidden sm:inline">Track Sun</span>

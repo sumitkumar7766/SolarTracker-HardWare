@@ -71,10 +71,10 @@ export const MainLayout = () => {
             <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
             <span className="font-semibold text-slate-700">AI Solar Tracker System</span>
             <span>—</span>
-            <span>Simulated IoT Digital Twin</span>
+            <span>ESP32 + FastAPI + pvlib + 4-LDR Hardware Integration</span>
           </div>
           <div>
-            Built with React, Three.js, React Three Fiber, and Tailwind CSS. Frontend-Only Architecture.
+            USB Serial (115200) | Sun Gate ≥ 30° | Dual MG995 Control | Real-Time WebSocket Twin
           </div>
         </div>
       </footer>

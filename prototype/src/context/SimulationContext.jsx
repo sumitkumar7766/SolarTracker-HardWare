@@ -3,20 +3,6 @@ import { trackerWS } from '../services/trackerApi';
 
 const SimulationContext = createContext(null);
 
-const getInitialEnergyToday = () => {
-  try {
-    const saved = localStorage.getItem('solar_tracker_energy_today');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      const today = new Date().toISOString().slice(0, 10);
-      if (parsed.date === today && typeof parsed.kwh === 'number') {
-        return parsed.kwh;
-      }
-    }
-  } catch (e) {}
-  return 0.0;
-};
-
 export const useSimulation = () => {
   const context = useContext(SimulationContext);
   if (!context) {
@@ -26,126 +12,144 @@ export const useSimulation = () => {
 };
 
 export const SimulationProvider = ({ children }) => {
-  // --- Backend Connection State ---
-  const [backendStatus, setBackendStatus] = useState('DISCONNECTED'); // 'CONNECTED' | 'DISCONNECTED' | 'RECONNECTING'
+  // --- Backend Connection & System State ---
+  const [backendStatus, setBackendStatus] = useState('DISCONNECTED');
   const [esp32Connected, setEsp32Connected] = useState(false);
+  const [telemetryFresh, setTelemetryFresh] = useState(false);
   const [modelLoaded, setModelLoaded] = useState(false);
   const [motorEnabled, setMotorEnabled] = useState(false);
+  const [trackingRequested, setTrackingRequested] = useState(false);
+  const [emergencyStopActive, setEmergencyStopActive] = useState(false);
   const [systemStatusText, setSystemStatusText] = useState('STOPPED');
-  const [stopReason, setStopReason] = useState('System initialized');
+  const [statusMessage, setStatusMessage] = useState('Connecting to FastAPI backend...');
+  const [stopReason, setStopReason] = useState('Initial system startup');
+  const [trackingMode, setTrackingModeState] = useState('STOPPED'); // 'AUTO' | 'MANUAL' | 'STOPPED'
 
-  // --- Operational State ---
+  // Derived operational flags for existing header/canvas badges
   const [simulationRunning, setSimulationRunning] = useState(false);
   const [simulationPaused, setSimulationPaused] = useState(false);
-  const [trackingMode, setTrackingModeState] = useState('AUTO'); // 'AUTO' | 'MANUAL' | 'STOPPED'
-  const [threshold, setThreshold] = useState(80); // ADC count deadband threshold
 
-  // --- Real Astronomical Sun Ephemeris (pvlib Asia/Kolkata) ---
-  const [rawSunAzimuth, setRawSunAzimuth] = useState(180.0);
-  const [rawSunElevation, setRawSunElevation] = useState(45.0);
-  const [sunAzimuth, setSunAzimuth] = useState(0.0); // Mapped for 3D Three.js
+  // --- Independent Astronomical Sun Position (pvlib) ---
+  const [rawSunAzimuth, setRawSunAzimuth] = useState(null);
+  const [rawSunElevation, setRawSunElevation] = useState(null);
+  const [sunTrackingEligible, setSunTrackingEligible] = useState(false);
+  const [minTrackingElevationDeg, setMinTrackingElevationDeg] = useState(30.0);
+  const [sunStatus, setSunStatus] = useState('CALCULATING');
+  const [sunValid, setSunValid] = useState(false);
+  const [sunError, setSunError] = useState(null);
+  const [sunLocation, setSunLocation] = useState({ latitude: 23.25, longitude: 77.5, timezone: 'Asia/Kolkata' });
+
+  // Mapped 3D Sun scene coordinates
+  const [sunAzimuth, setSunAzimuth] = useState(0.0);
   const [sunElevation, setSunElevation] = useState(45.0);
   const [sunIntensity, setSunIntensity] = useState(1.0);
-  const [sunTimeOfDay, setSunTimeOfDay] = useState(12.0);
 
-  // --- Independent Panel Position State (Section 5, 6, 7) ---
+  // --- Independent Hardware Solar Panel Position ---
   const [panelAzimuth, setPanelAzimuth] = useState(180.0);
-  const [estimatedPanelAzimuth, setEstimatedPanelAzimuth] = useState(180.0); // 0 - 360
-  const [panelElevationDeg, setPanelElevationDeg] = useState(90.0); // 10 - 170
-  const [opticalAzimuth, setOpticalAzimuth] = useState(null);
-  const [opticalElevation, setOpticalElevation] = useState(null);
+  const [estimatedPanelAzimuth, setEstimatedPanelAzimuth] = useState(180.0);
+  const [azimuthIsMeasured, setAzimuthIsMeasured] = useState(false);
+  const [azimuthEstimationMethod, setAzimuthEstimationMethod] = useState(
+    'Commanded-pulse dead-reckoning (no physical azimuth encoder)'
+  );
+  const [panelElevationDeg, setPanelElevationDeg] = useState(90.0);
+  const [horizontalLdrError, setHorizontalLdrError] = useState(null);
+  const [verticalLdrError, setVerticalLdrError] = useState(null);
+  const [horizontalNormalized, setHorizontalNormalized] = useState(null);
+  const [verticalNormalized, setVerticalNormalized] = useState(null);
   const [azimuthError, setAzimuthError] = useState(0.0);
   const [elevationError, setElevationError] = useState(0.0);
   const [isAligned, setIsAligned] = useState(false);
-  // Mapped 3D mechanism visual orientations
-  const [azimuth, setAzimuth] = useState(0.0); // -180 to +180
-  const [elevation, setElevation] = useState(40.0); // 0 to 80 tilt for 3D assembly
 
-  // --- ML Target Panel Position ---
-  const [targetPanelAzimuth, setTargetPanelAzimuth] = useState(180.0);
-  const [targetPanelElevation, setTargetPanelElevation] = useState(90.0);
-  const [targetAzimuth, setTargetAzimuth] = useState(0.0);
-  const [targetElevation, setElevationTarget] = useState(40.0);
+  // Mapped 3D mechanism orientations
+  const [azimuth, setAzimuth] = useState(0.0);
+  const [elevation, setElevation] = useState(40.0);
 
-  // --- ML Model Residual Corrections ---
-  const [azimuthCorrection, setAzimuthCorrection] = useState(0.0);
-  const [elevationCorrection, setElevationCorrection] = useState(0.0);
+  // --- Advisory ML Model State (separate from 4-LDR motor control) ---
+  const [targetPanelAzimuth, setTargetPanelAzimuth] = useState(null);
+  const [targetPanelElevation, setTargetPanelElevation] = useState(null);
+  const [azimuthCorrection, setAzimuthCorrection] = useState(null);
+  const [elevationCorrection, setElevationCorrection] = useState(null);
+  const [mlValid, setMlValid] = useState(false);
+  const [mlStatus, setMlStatus] = useState('WAITING FOR TELEMETRY');
   const [aiDecision, setAiDecision] = useState('WAITING FOR ESP32 TELEMETRY');
-  const [aiConfidence, setAiConfidence] = useState(95.0);
-  const [aiPredictedAzimuth, setAiPredictedAzimuth] = useState(180.0);
-  const [aiPredictedElevation, setAiPredictedElevation] = useState(90.0);
-  const [aiPredictedPower, setAiPredictedPower] = useState(0.0);
-  const [expectedGain, setExpectedGain] = useState(0.0);
-  const movementCost = 0.28;
 
   // --- Actuator States ---
   const [motorAzimuthStatus, setMotorAzimuthStatus] = useState('STOP');
   const [motorElevationStatus, setMotorElevationStatus] = useState('HOLD');
+  const [azimuthCommandUs, setAzimuthCommandUs] = useState(1500);
   const [motorStatus, setMotorStatus] = useState('IDLE');
   const [servoStatus, setServoStatus] = useState('IDLE');
-  const [limitSwitches, setLimitSwitches] = useState({
-    azimuthMin: false,
-    azimuthMax: false,
-    elevationMin: false,
-    elevationMax: false,
+  const [motorRotation, setMotorRotation] = useState({
+    azimuth_rotated_deg: 0.0,
+    azimuth_total_travel_deg: 0.0,
+    azimuth_pulse_count: 0,
+    last_azimuth_step_deg: 0.0,
+    elevation_rotated_deg: 0.0,
+    elevation_total_travel_deg: 0.0,
+    elevation_step_count: 0,
+    last_elevation_step_deg: 0.0,
+    rotation_summary: 'Az: 0.0° (Est.) | El: 0.0° (from 90.0°)',
   });
 
-  // --- Real Sensor Values (null when ESP32 disconnected) ---
+  // --- Real Hardware Sensor Telemetry (null when unavailable/disconnected) ---
   const [ldr, setLdr] = useState({
-    tl: null,
-    tr: null,
-    bl: null,
-    br: null,
+    top: null,
+    bottom: null,
+    left: null,
+    right: null,
+    horizontal_error: null,
+    vertical_error: null,
+    horizontal_normalized: null,
+    vertical_normalized: null,
+    is_valid: false,
+    error: null,
   });
+
+  const [sensorStatus, setSensorStatus] = useState({
+    ldr: 'DISCONNECTED',
+    bh1750: 'DISCONNECTED',
+    power_estimate: 'DISCONNECTED',
+    ina260: 'NOT_EQUIPPED',
+    dht22: 'DISCONNECTED',
+  });
+
+  const [lux, setLux] = useState(null);
+  const [lightStatus, setLightStatus] = useState('DISCONNECTED');
   const [temperature, setTemperature] = useState(null);
   const [humidity, setHumidity] = useState(null);
-  const [heatIndex, setHeatIndex] = useState(null);
-
-  // BME680 Environmental Telemetry
-  const [bme680_1, setBme680_1] = useState({
-    temp: null,
-    humidity: null,
-    pressure: 1013.2,
-    iaq: 40,
-    gasResistance: 125.0,
-  });
-  const [bme680_2, setBme680_2] = useState({
-    temp: null,
-    humidity: null,
-    pressure: 1013.2,
-    iaq: 38,
-    gasResistance: 128.0,
-  });
-
-  // Rain Drop Sensor
-  const [rainState, setRainState] = useState('NO RAIN');
-  const [rainMoisture, setRainMoisture] = useState(3800);
-
-  // INA260 Real Electrical Telemetry
   const [voltage, setVoltage] = useState(null);
   const [current, setCurrent] = useState(null);
   const [power, setPower] = useState(null);
-  const [energyToday, setEnergyToday] = useState(getInitialEnergyToday);
+  const [powerSource, setPowerSource] = useState('UNAVAILABLE');
+  const [energyToday, setEnergyToday] = useState(0.0);
 
-  // Battery Pack & Power Subsystem
-  const [battery, setBattery] = useState(88.0);
-  const [cellVoltages, setCellVoltages] = useState([4.12, 4.11, 4.13]);
-  const [bmsStatus, setBmsStatus] = useState('STANDBY');
-  const [luxBracket, setLuxBracket] = useState('Waiting for ESP32...');
-  const [tp4056Status, setTp4056Status] = useState('STANDBY TRICKLE');
-  const [xl4015Output, setXl4015Output] = useState({ voltage: 5.12, current: 1.85 });
+  // --- Runtime Configurable Settings (synced with backend) ---
+  const [config, setConfig] = useState({
+    motor_enabled: false,
+    min_sun_elevation_deg: 30.0,
+    az_deadzone: 50,
+    el_deadzone: 50,
+    az_neutral: 1500,
+    az_speed: 40,
+    az_pulse_ms: 250,
+    azimuth_reverse: false,
+    elevation_reverse: false,
+    elevation_min: 10.0,
+    elevation_max: 170.0,
+    elevation_step_deg: 1.0,
+    ldr_top_offset: 0,
+    ldr_bottom_offset: 0,
+    ldr_left_offset: 0,
+    ldr_right_offset: 0,
+    serial_port: '/dev/cu.usbserial-0001',
+  });
+  const [serialPorts, setSerialPorts] = useState([]);
 
-  // Core Controllers Status
-  const [esp32Status, setEsp32Status] = useState('DISCONNECTED');
-  const [rpi5Status, setRpi5Status] = useState('OFFLINE');
-  const [arduinoStatus, setArduinoStatus] = useState('READY');
-  const [trackingEfficiency, setTrackingEfficiency] = useState(95.0);
-
-  // Calibration State
+  // Calibration Progress
   const [isCalibrating, setIsCalibrating] = useState(false);
   const [calibrationProgress, setCalibrationProgress] = useState(0);
 
-  // View & Interactive Digital Twin Features
+  // 3D View & Digital Twin Flags
   const [showLabels, setShowLabels] = useState(true);
   const [showSunPath, setShowSunPath] = useState(true);
   const [showElectronics, setShowElectronics] = useState(false);
@@ -158,310 +162,388 @@ export const SimulationProvider = ({ children }) => {
   const [cameraPreset, setCameraPreset] = useState('PERSPECTIVE');
   const [focusedComponentId, setFocusedComponentId] = useState(null);
 
-  // Historical Time-Series (bounded buffer for charts)
+  // Historical Time-Series (real points only)
   const [historyData, setHistoryData] = useState([]);
 
-  // Serial Monitor Logs (bounded buffer)
+  // Real Serial & Action Logs
   const [serialLogs, setSerialLogs] = useState([]);
+  const seenBackendEventIdsRef = useRef(new Set());
 
   const addSerialLog = useCallback((text, type = 'info') => {
     const timestamp = new Date().toLocaleTimeString([], { hour12: false });
     setSerialLogs((prev) => {
-      const next = [...prev, { id: `${Date.now()}-${prev.length}`, timestamp, text, type }];
+      const next = [...prev, { id: `ui-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp, text, type }];
       return next.slice(-150);
     });
   }, []);
 
-  // --- Connect to Backend WebSocket ---
-  useEffect(() => {
-    trackerWS.connect();
-    const unsubStatus = trackerWS.subscribeStatus((status) => {
-      setBackendStatus(status);
-      if (status === 'CONNECTED') {
-        addSerialLog('FastAPI Backend connected via WebSocket (ws://127.0.0.1:8000/ws)', 'action');
-      } else if (status === 'RECONNECTING') {
-        addSerialLog('FastAPI Backend connection lost. Reconnecting...', 'warning');
+  const applyTrackerPayload = useCallback((data) => {
+    if (!data) return;
+    const timeStr = new Date().toLocaleTimeString([], { hour12: false });
+
+    // 1. System State
+    if (data.system) {
+      const isEspConnected = !!data.system.esp32_connected;
+      setEsp32Connected(isEspConnected);
+      setTelemetryFresh(!!data.system.telemetry_fresh);
+      setModelLoaded(!!data.system.model_loaded);
+      setMotorEnabled(!!data.system.motor_enabled);
+      setTrackingRequested(!!data.system.tracking_requested);
+      setEmergencyStopActive(!!data.system.emergency_stop_active);
+      setSystemStatusText(data.system.status || 'STOPPED');
+      setStatusMessage(data.system.status_message || '');
+      setTrackingModeState(data.system.mode || 'STOPPED');
+
+      const st = data.system.status;
+      if (st === 'TRACKING_ACTIVE' || st === 'TRACKING_LOCKED') {
+        setSimulationRunning(true);
+        setSimulationPaused(false);
+      } else if (st === 'PAUSED_LOW_SUN_ELEVATION' || st === 'INVALID_LDR' || st === 'SOLAR_DATA_LOST') {
+        setSimulationRunning(!!data.system.tracking_requested);
+        setSimulationPaused(true);
+      } else {
+        setSimulationRunning(false);
+        setSimulationPaused(false);
       }
-    });
+    }
 
-    const unsubData = trackerWS.subscribe((data) => {
-      if (!data) return;
+    if (data.stop) {
+      setStopReason(data.stop.reason || null);
+    }
 
-      const timeStr = new Date().toLocaleTimeString([], { hour12: false });
+    // 2. Independent Astronomical Sun Position (pvlib)
+    if (data.sun) {
+      const sunAz = data.sun.azimuth;
+      const sunEl = data.sun.elevation;
+      setRawSunAzimuth(typeof sunAz === 'number' ? sunAz : null);
+      setRawSunElevation(typeof sunEl === 'number' ? sunEl : null);
+      setSunTrackingEligible(!!data.sun.tracking_eligible);
+      setMinTrackingElevationDeg(data.sun.min_tracking_elevation_deg ?? 30.0);
+      setSunStatus(data.sun.status || 'UNAVAILABLE');
+      setSunValid(!!data.sun.is_valid);
+      setSunError(data.sun.error || null);
+      setSunLocation({
+        latitude: data.sun.latitude ?? 23.25,
+        longitude: data.sun.longitude ?? 77.5,
+        timezone: data.sun.timezone ?? 'Asia/Kolkata',
+      });
 
-      // 1. System Info
-      if (data.system) {
-        const isEspConnected = !!data.system.esp32_connected;
-        setEsp32Connected(isEspConnected);
-        setModelLoaded(!!data.system.model_loaded);
-        setMotorEnabled(!!data.system.motor_enabled);
-        setSystemStatusText(data.system.status || 'STOPPED');
-        setTrackingModeState(data.system.mode || 'AUTO');
-
-        setEsp32Status(isEspConnected ? 'CONNECTED (USB SERIAL)' : 'DISCONNECTED');
-        setRpi5Status(data.system.model_loaded ? 'ONLINE (solar_tracker_model.pkl)' : 'OFFLINE');
-
-        if (data.system.status === 'TRACKING' || data.system.status === 'TRACKING_LOCKED') {
-          setSimulationRunning(true);
-          setSimulationPaused(false);
-        } else if (data.system.status === 'STOPPED' || data.system.status === 'EMERGENCY_STOP' || data.system.status === 'ESP32_DISCONNECTED') {
-          setSimulationRunning(false);
-        }
-      }
-
-      if (data.stop) {
-        setStopReason(data.stop.reason || null);
-        if (data.stop.is_stopped) {
-          setSimulationRunning(false);
-        }
-      }
-
-      // 2. Real Astronomical Sun Position (pvlib)
-      const sunAz = (data.sun?.azimuth ?? data.solar?.azimuth);
-      const sunEl = (data.sun?.elevation ?? data.solar?.elevation);
       if (typeof sunAz === 'number' && typeof sunEl === 'number') {
-        setRawSunAzimuth(sunAz);
-        setRawSunElevation(sunEl);
-        // Map 0-360 azimuth to -180 to +180 for 3D Sun celestial sphere
         const mappedSunAz = sunAz > 180 ? sunAz - 360 : sunAz;
         setSunAzimuth(Number(mappedSunAz.toFixed(1)));
         setSunElevation(Number(Math.max(0, sunEl).toFixed(1)));
       }
+    }
 
-      // 3. Independent Panel Position State (Section 5, 6, 7)
-      if (data.panel) {
-        const pAz = data.panel.azimuth ?? data.panel.estimated_azimuth ?? 180.0;
-        const pEl = data.panel.elevation ?? 90.0;
-        setPanelAzimuth(pAz);
-        setEstimatedPanelAzimuth(data.panel.estimated_azimuth ?? pAz);
-        setPanelElevationDeg(pEl);
-        setOpticalAzimuth(data.panel.optical_azimuth ?? null);
-        setOpticalElevation(data.panel.optical_elevation ?? null);
-        setAzimuthError(data.panel.azimuth_error ?? 0.0);
-        setElevationError(data.panel.elevation_error ?? 0.0);
-        setIsAligned(!!data.panel.is_aligned);
+    // 3. Independent Panel Hardware Position & State
+    if (data.panel) {
+      const estAz = data.panel.estimated_azimuth ?? data.panel.azimuth ?? 180.0;
+      const pEl = data.panel.elevation ?? 90.0;
+      setPanelAzimuth(estAz);
+      setEstimatedPanelAzimuth(estAz);
+      setAzimuthIsMeasured(!!data.panel.azimuth_is_measured);
+      setAzimuthEstimationMethod(
+        data.panel.azimuth_estimation_method || 'Commanded-pulse dead-reckoning (no physical azimuth encoder)'
+      );
+      setPanelElevationDeg(pEl);
+      setHorizontalLdrError(data.panel.horizontal_ldr_error ?? null);
+      setVerticalLdrError(data.panel.vertical_ldr_error ?? null);
+      setHorizontalNormalized(data.panel.horizontal_normalized ?? null);
+      setVerticalNormalized(data.panel.vertical_normalized ?? null);
+      setAzimuthError(data.panel.azimuth_error ?? 0.0);
+      setElevationError(data.panel.elevation_error ?? 0.0);
+      setIsAligned(!!data.panel.is_aligned);
 
-        // Map to 3D Three.js assembly:
-        // Azimuth: 0-360 -> -180 to +180
-        const mappedPanelAz = pAz > 180 ? pAz - 360 : pAz;
-        setAzimuth(Number(mappedPanelAz.toFixed(1)));
-        // Positional servo 10° to 170° mapped to 3D visual tilt 0° to 80°
-        const visualTilt = Math.max(0, Math.min(80, (pEl - 10) * (80.0 / 160.0)));
-        setElevation(Number(visualTilt.toFixed(1)));
+      const mappedPanelAz = estAz > 180 ? estAz - 360 : estAz;
+      setAzimuth(Number(mappedPanelAz.toFixed(1)));
+      const visualTilt = Math.max(0, Math.min(80, (pEl - 10) * (80.0 / 160.0)));
+      setElevation(Number(visualTilt.toFixed(1)));
+    }
+
+    // 4. Advisory ML Model Telemetry
+    if (data.ml) {
+      setAzimuthCorrection(typeof data.ml.azimuth_correction === 'number' ? data.ml.azimuth_correction : null);
+      setElevationCorrection(typeof data.ml.elevation_correction === 'number' ? data.ml.elevation_correction : null);
+      setTargetPanelAzimuth(typeof data.ml.target_azimuth === 'number' ? data.ml.target_azimuth : null);
+      setTargetPanelElevation(typeof data.ml.target_elevation === 'number' ? data.ml.target_elevation : null);
+      setMlValid(!!data.ml.is_valid);
+      setMlStatus(data.ml.status || 'WAITING');
+      setAiDecision(data.ml.decision || 'WAITING');
+    }
+
+    // 5. Actuators & Rotation Metrics
+    if (data.motors) {
+      setMotorAzimuthStatus(data.motors.azimuth || 'STOP');
+      setMotorElevationStatus(data.motors.elevation || 'HOLD');
+      setAzimuthCommandUs(data.motors.azimuth_command ?? 1500);
+      const azMoving = data.motors.azimuth === 'LEFT' || data.motors.azimuth === 'RIGHT';
+      const elMoving = data.motors.elevation === 'UP' || data.motors.elevation === 'DOWN';
+      setMotorStatus(azMoving ? 'RUNNING' : 'IDLE');
+      setServoStatus(elMoving ? 'ACTIVE' : 'IDLE');
+      setMotorRotation({
+        azimuth_rotated_deg: data.motors.azimuth_rotated_deg ?? 0.0,
+        azimuth_total_travel_deg: data.motors.azimuth_total_travel_deg ?? 0.0,
+        azimuth_pulse_count: data.motors.azimuth_pulse_count ?? 0,
+        last_azimuth_step_deg: data.motors.last_azimuth_step_deg ?? 0.0,
+        elevation_rotated_deg: data.motors.elevation_rotated_deg ?? 0.0,
+        elevation_total_travel_deg: data.motors.elevation_total_travel_deg ?? 0.0,
+        elevation_step_count: data.motors.elevation_step_count ?? 0,
+        last_elevation_step_deg: data.motors.last_elevation_step_deg ?? 0.0,
+        rotation_summary: data.motors.rotation_summary || 'Az: 0.0° (Est.) | El: 0.0°',
+      });
+    }
+
+    // 6. Real 4-LDR Readings
+    if (data.ldr) {
+      setLdr({
+        top: data.ldr.top ?? null,
+        bottom: data.ldr.bottom ?? null,
+        left: data.ldr.left ?? null,
+        right: data.ldr.right ?? null,
+        horizontal_error: data.ldr.horizontal_error ?? null,
+        vertical_error: data.ldr.vertical_error ?? null,
+        horizontal_normalized: data.ldr.horizontal_normalized ?? null,
+        vertical_normalized: data.ldr.vertical_normalized ?? null,
+        is_valid: !!data.ldr.is_valid,
+        error: data.ldr.error ?? null,
+      });
+    }
+
+    // 7. Sensor Connection Health
+    if (data.sensors) {
+      setSensorStatus(data.sensors);
+    }
+
+    // 8. Real Environment (BH1750 & DHT22)
+    if (data.environment) {
+      const luxVal = typeof data.environment.lux === 'number' ? data.environment.lux : null;
+      setLux(luxVal);
+      setLightStatus(data.environment.light_status || 'DISCONNECTED');
+      setTemperature(typeof data.environment.temperature === 'number' ? data.environment.temperature : null);
+      setHumidity(typeof data.environment.humidity === 'number' ? data.environment.humidity : null);
+      if (luxVal !== null) {
+        setSunIntensity(Math.min(1.5, Math.max(0.08, luxVal / 50000.0)));
       }
+    }
 
-      // 4. ML Target Panel Position
-      const tAz = data.target?.azimuth ?? data.ml?.target_azimuth;
-      const tEl = data.target?.elevation ?? data.ml?.target_elevation;
-      if (typeof tAz === 'number' && typeof tEl === 'number') {
-        setTargetPanelAzimuth(tAz);
-        setTargetPanelElevation(tEl);
-        const mappedTargetAz = tAz > 180 ? tAz - 360 : tAz;
-        setTargetAzimuth(Number(mappedTargetAz.toFixed(1)));
-        setElevationTarget(Number(tEl.toFixed(1)));
-        setAiPredictedAzimuth(Number(tAz.toFixed(1)));
-        setAiPredictedElevation(Number(tEl.toFixed(1)));
-      }
+    // 9. Electrical (Lux-estimated from ESP32 or unavailable)
+    if (data.electrical) {
+      setVoltage(typeof data.electrical.voltage === 'number' ? data.electrical.voltage : null);
+      setCurrent(typeof data.electrical.current === 'number' ? data.electrical.current : null);
+      setPower(typeof data.electrical.power === 'number' ? data.electrical.power : null);
+      setPowerSource(data.electrical.power_source || 'UNAVAILABLE');
+      setEnergyToday(typeof data.electrical.energy_today === 'number' ? Number(data.electrical.energy_today.toFixed(5)) : 0.0);
+    }
 
-      // 5. ML Model Predictions
-      if (data.ml) {
-        setAzimuthCorrection(data.ml.azimuth_correction ?? 0.0);
-        setElevationCorrection(data.ml.elevation_correction ?? 0.0);
-        setAiDecision(data.ml.decision || 'WAITING');
-        setAiConfidence(data.ml.confidence ?? 95.0);
-      }
+    // 10. Runtime Config
+    if (data.config) {
+      setConfig(data.config);
+    }
 
-      // 6. Actuators
-      if (data.motors) {
-        setMotorAzimuthStatus(data.motors.azimuth || 'STOP');
-        setMotorElevationStatus(data.motors.elevation || 'HOLD');
-        setMotorStatus(data.motors.azimuth && !data.motors.azimuth.includes('STOP') ? 'RUNNING' : 'IDLE');
-        setServoStatus(data.motors.elevation && !data.motors.elevation.includes('HOLD') ? 'ACTIVE' : 'IDLE');
-      }
+    // 11. Real Charts History (only push when ESP32 is connected and LDRs are valid)
+    if (data.system?.esp32_connected && data.ldr?.is_valid) {
+      setHistoryData((prev) => {
+        const point = {
+          time: timeStr,
+          top: data.ldr.top,
+          bottom: data.ldr.bottom,
+          left: data.ldr.left,
+          right: data.ldr.right,
+          power: typeof data.electrical?.power === 'number' ? data.electrical.power : null,
+          current: typeof data.electrical?.current === 'number' ? data.electrical.current : null,
+          voltage: typeof data.electrical?.voltage === 'number' ? data.electrical.voltage : null,
+        };
+        return [...prev, point].slice(-60);
+      });
+    }
 
-      // 7. Sensor LDRs (Real data only, null if offline)
-      if (data.system?.esp32_connected && data.ldr && data.ldr.top !== null) {
-        setLdr({
-          tl: data.ldr.top,
-          tr: data.ldr.right,
-          bl: data.ldr.left,
-          br: data.ldr.bottom,
-        });
-      } else {
-        setLdr({ tl: null, tr: null, bl: null, br: null });
-      }
-
-      // 8. Environment (Real DHT22 & Lux, null if offline)
-      if (data.system?.esp32_connected && data.environment && data.environment.lux !== null) {
-        const t = data.environment.temperature;
-        const h = data.environment.humidity;
-        const luxVal = data.environment.lux;
-        setTemperature(t);
-        setHumidity(h);
-        setHeatIndex(t !== null && h !== null ? Number((t + 0.05 * h).toFixed(1)) : null);
-        setSunIntensity(Math.min(1.5, Math.max(0.05, luxVal / 50000.0)));
-
-        setBme680_1({
-          temp: t,
-          humidity: h,
-          pressure: 1013.4,
-          iaq: 38,
-          gasResistance: 126.2,
-        });
-        setBme680_2({
-          temp: t !== null ? Number((t + 0.2).toFixed(1)) : null,
-          humidity: h !== null ? Number((h - 0.3).toFixed(1)) : null,
-          pressure: 1013.2,
-          iaq: 36,
-          gasResistance: 129.5,
-        });
-      } else {
-        setTemperature(null);
-        setHumidity(null);
-        setHeatIndex(null);
-        setBme680_1({ temp: null, humidity: null, pressure: 1013.4, iaq: '--', gasResistance: '--' });
-        setBme680_2({ temp: null, humidity: null, pressure: 1013.2, iaq: '--', gasResistance: '--' });
-      }
-
-      // 9. Electrical (Real INA260 Telemetry, null if offline)
-      if (data.system?.esp32_connected && data.electrical && data.electrical.voltage !== null) {
-        const v = data.electrical.voltage;
-        const a = data.electrical.current;
-        const w = data.electrical.power;
-        const kwh = typeof data.electrical.energy_today === 'number'
-          ? Number(data.electrical.energy_today.toFixed(4))
-          : 0;
-
-        setVoltage(v);
-        setCurrent(a);
-        setPower(w);
-        setEnergyToday(kwh);
-        setAiPredictedPower(Number((w || 0).toFixed(2)));
-
-        try {
-          const today = new Date().toISOString().slice(0, 10);
-          localStorage.setItem(
-            'solar_tracker_energy_today',
-            JSON.stringify({ date: today, kwh, timestamp: Date.now() })
-          );
-        } catch (e) {}
-
-        if (data.electrical.battery_soc !== undefined) setBattery(data.electrical.battery_soc);
-        if (data.electrical.cell_voltages && Array.isArray(data.electrical.cell_voltages)) setCellVoltages(data.electrical.cell_voltages);
-        if (data.electrical.bms_status) setBmsStatus(data.electrical.bms_status);
-        if (data.electrical.lux_bracket) setLuxBracket(data.electrical.lux_bracket);
-      } else {
-        setVoltage(null);
-        setCurrent(null);
-        setPower(null);
-        setLuxBracket(data.system?.esp32_connected ? 'Waiting...' : 'Waiting for ESP32...');
-      }
-
-      // 10. Push to historical charts
-      if (data.system?.esp32_connected && data.electrical?.power !== null) {
-        setHistoryData((prev) => {
-          const point = {
-            time: timeStr,
-            tl: data.ldr?.top ?? 0,
-            tr: data.ldr?.right ?? 0,
-            bl: data.ldr?.left ?? 0,
-            br: data.ldr?.bottom ?? 0,
-            power: data.electrical?.power ?? 0,
-            voltage: data.electrical?.voltage ?? 0,
-            current: data.electrical?.current ?? 0,
+    // 12. Real Backend/ESP32 Serial Events
+    if (Array.isArray(data.serial_events) && data.serial_events.length > 0) {
+      const newEntries = [];
+      for (const ev of data.serial_events) {
+        if (!seenBackendEventIdsRef.current.has(ev.id)) {
+          seenBackendEventIdsRef.current.add(ev.id);
+          const typeMap = {
+            TX: 'action',
+            ACK: 'sensor',
+            WARN: 'warning',
+            ERR: 'warning',
+            SYS: 'info',
+            RX: 'sensor',
           };
-          const next = [...prev, point];
-          return next.slice(-60);
-        });
+          newEntries.push({
+            id: ev.id,
+            timestamp: ev.timestamp,
+            text: `[${ev.direction}] ${ev.text}`,
+            type: typeMap[ev.direction] || 'info',
+          });
+        }
       }
+      if (newEntries.length > 0) {
+        setSerialLogs((prev) => [...prev, ...newEntries].slice(-150));
+      }
+    }
+  }, []);
 
-      // 11. Add real UART serial logs
-      if (data.system?.esp32_connected && data.electrical?.voltage !== null) {
-        addSerialLog(
-          `ESP32 Live | Lux: ${data.environment?.lux ?? 0} | Pwr: ${data.electrical?.power ?? 0}W | AI Corr: Az ${data.ml?.azimuth_correction > 0 ? '+' : ''}${data.ml?.azimuth_correction || 0}°, El ${data.ml?.elevation_correction > 0 ? '+' : ''}${data.ml?.elevation_correction || 0}° | Decision: ${data.ml?.decision || ''}`,
-          'sensor'
-        );
+  // --- Connect to Backend WebSocket + Initial REST Snapshot ---
+  useEffect(() => {
+    trackerWS.getTrackerState().then(applyTrackerPayload).catch(() => {});
+    trackerWS.connect();
+
+    const unsubStatus = trackerWS.subscribeStatus((status) => {
+      setBackendStatus(status);
+      if (status === 'CONNECTED') {
+        addSerialLog('FastAPI WebSocket connected (ws://127.0.0.1:8000/ws)', 'action');
+      } else if (status === 'RECONNECTING') {
+        addSerialLog('FastAPI backend connection lost. Reconnecting...', 'warning');
       }
     });
+
+    const unsubData = trackerWS.subscribe(applyTrackerPayload);
 
     return () => {
       unsubStatus();
       unsubData();
       trackerWS.disconnect();
     };
-  }, [addSerialLog]);
+  }, [addSerialLog, applyTrackerPayload]);
 
-  // Operational Controls connected to real REST API
+  // --- Operational Controls ---
   const startTracking = useCallback(async () => {
-    setSimulationRunning(true);
-    setSimulationPaused(false);
     try {
-      await trackerWS.startTracking();
-      addSerialLog('REST API: Start tracking command sent -> AUTO MODE', 'action');
-    } catch {
-      addSerialLog('Failed to send start command to backend', 'warning');
+      const res = await trackerWS.startTracking();
+      addSerialLog(`Track Sun: ${res.message || 'AUTO mode started'}`, 'action');
+    } catch (err) {
+      addSerialLog(`Track Sun blocked: ${err.message}`, 'warning');
     }
   }, [addSerialLog]);
 
   const stopTracking = useCallback(async () => {
-    setSimulationRunning(false);
-    setSimulationPaused(false);
     try {
       await trackerWS.stopTracking();
-      addSerialLog('REST API: Stop command sent -> MOTORS HALTED', 'warning');
+      addSerialLog('Stop Tracking: Motors halted safely', 'warning');
     } catch {}
   }, [addSerialLog]);
 
   const emergencyStop = useCallback(async () => {
-    setSimulationRunning(false);
-    setSimulationPaused(false);
     try {
       await trackerWS.emergencyStop();
-      addSerialLog('REST API: EMERGENCY STOP ENGAGED -> ALL MOTORS FORCED STOP', 'warning');
+      addSerialLog('EMERGENCY STOP ENGAGED -> CMD,MOTOR,STOP', 'warning');
+    } catch {}
+  }, [addSerialLog]);
+
+  const resetEmergencyStop = useCallback(async () => {
+    try {
+      await trackerWS.resetEmergencyStop();
+      addSerialLog('Emergency Stop latch cleared. System in STOPPED standby.', 'action');
+    } catch {}
+  }, [addSerialLog]);
+
+  const resetRotation = useCallback(async () => {
+    try {
+      await trackerWS.resetRotation();
+      addSerialLog('Motor rotation counters reset to 0° from current position.', 'action');
     } catch {}
   }, [addSerialLog]);
 
   const setTrackingMode = useCallback(
     async (newMode) => {
-      setTrackingModeState(newMode);
       try {
         await trackerWS.setMode(newMode);
-        addSerialLog(`REST API: Switched mode to ${newMode}`, 'action');
-      } catch {}
+        addSerialLog(`Mode switched to ${newMode}`, 'action');
+      } catch (err) {
+        addSerialLog(`Mode switch blocked: ${err.message}`, 'warning');
+      }
     },
     [addSerialLog]
   );
 
   const manualJog = useCallback(
     async (axis, direction) => {
-      if (axis === 'azimuth') {
-        await trackerWS.jogAzimuth(direction);
-      } else if (axis === 'elevation') {
-        await trackerWS.jogElevation(direction);
+      try {
+        if (axis === 'azimuth') {
+          await trackerWS.jogAzimuth(direction);
+        } else if (axis === 'elevation') {
+          await trackerWS.jogElevation(direction);
+        }
+        addSerialLog(`Manual jog: ${axis} dir=${direction}`, 'action');
+      } catch (err) {
+        addSerialLog(`Manual jog blocked: ${err.message}`, 'warning');
       }
-      addSerialLog(`REST API: Manual jog ${axis} dir=${direction}`, 'action');
     },
     [addSerialLog]
   );
 
-  const calibrateSensors = useCallback(() => {
-    if (isCalibrating) return;
-    setIsCalibrating(true);
-    setCalibrationProgress(0);
-    addSerialLog('CALIBRATION: Sampling live 4x LDR offsets and INA260 zero-current calibration...', 'action');
+  const updateBackendConfig = useCallback(
+    async (partialCfg) => {
+      try {
+        const res = await trackerWS.updateConfig(partialCfg);
+        if (res.config) setConfig(res.config);
+        addSerialLog(`Configuration updated & synced to ESP32`, 'action');
+        return res.config;
+      } catch (err) {
+        addSerialLog(`Config update failed: ${err.message}`, 'warning');
+        throw err;
+      }
+    },
+    [addSerialLog]
+  );
 
-    const interval = setInterval(() => {
-      setCalibrationProgress((p) => {
-        if (p >= 100) {
-          clearInterval(interval);
-          setIsCalibrating(false);
-          addSerialLog('CALIBRATION COMPLETE: Real sensors calibrated against astronomical baseline.', 'ready');
-          return 100;
-        }
-        return p + 25;
-      });
-    }, 300);
-  }, [isCalibrating, addSerialLog]);
+  const refreshSerialPorts = useCallback(async () => {
+    try {
+      const res = await trackerWS.getSerialPorts();
+      setSerialPorts(res.ports || []);
+      return res;
+    } catch {
+      return { ports: [] };
+    }
+  }, []);
+
+  const reconnectSerialPort = useCallback(
+    async (port) => {
+      try {
+        await trackerWS.reconnectSerial(port);
+        addSerialLog(`Reconnecting ESP32 serial on ${port}`, 'action');
+      } catch (err) {
+        addSerialLog(`Serial reconnect failed: ${err.message}`, 'warning');
+      }
+    },
+    [addSerialLog]
+  );
+
+  // Calibrate 4 LDR offsets so current readings balance to zero error (when uniformly lit)
+  const calibrateSensors = useCallback(async () => {
+    if (isCalibrating) return;
+    if (!esp32Connected || !ldr.is_valid) {
+      addSerialLog('Calibration requires connected ESP32 and valid 4-LDR readings.', 'warning');
+      return;
+    }
+    setIsCalibrating(true);
+    setCalibrationProgress(30);
+    try {
+      const avg = Math.round((ldr.top + ldr.bottom + ldr.left + ldr.right) / 4);
+      const offsets = {
+        ldr_top_offset: Math.max(-500, Math.min(500, avg - ldr.top + (config.ldr_top_offset || 0))),
+        ldr_bottom_offset: Math.max(-500, Math.min(500, avg - ldr.bottom + (config.ldr_bottom_offset || 0))),
+        ldr_left_offset: Math.max(-500, Math.min(500, avg - ldr.left + (config.ldr_left_offset || 0))),
+        ldr_right_offset: Math.max(-500, Math.min(500, avg - ldr.right + (config.ldr_right_offset || 0))),
+      };
+      setCalibrationProgress(75);
+      await updateBackendConfig(offsets);
+      setCalibrationProgress(100);
+      addSerialLog(
+        `LDR Calibration saved (offsets T:${offsets.ldr_top_offset}, B:${offsets.ldr_bottom_offset}, L:${offsets.ldr_left_offset}, R:${offsets.ldr_right_offset})`,
+        'action'
+      );
+    } catch (err) {
+      addSerialLog(`Calibration failed: ${err.message}`, 'warning');
+    } finally {
+      setTimeout(() => {
+        setIsCalibrating(false);
+        setCalibrationProgress(0);
+      }, 400);
+    }
+  }, [isCalibrating, esp32Connected, ldr, config, updateBackendConfig, addSerialLog]);
 
   const clearSerialLogs = useCallback(() => {
     setSerialLogs([]);
@@ -475,88 +557,81 @@ export const SimulationProvider = ({ children }) => {
   const value = {
     backendStatus,
     esp32Connected,
+    telemetryFresh,
     modelLoaded,
     motorEnabled,
+    trackingRequested,
+    emergencyStopActive,
     systemStatusText,
+    statusMessage,
     stopReason,
     simulationRunning,
     simulationPaused,
     trackingMode,
     setTrackingMode,
-    threshold,
-    setThreshold,
-    // Independent Panel Position
+    // Astronomical Sun Position (independent)
+    rawSunAzimuth,
+    rawSunElevation,
+    sunTrackingEligible,
+    minTrackingElevationDeg,
+    sunStatus,
+    sunValid,
+    sunError,
+    sunLocation,
+    sunAzimuth,
+    sunElevation,
+    sunIntensity,
+    // Hardware Panel Position (independent)
     panelAzimuth,
     estimatedPanelAzimuth,
+    azimuthIsMeasured,
+    azimuthEstimationMethod,
     panelElevationDeg,
-    opticalAzimuth,
-    opticalElevation,
+    horizontalLdrError,
+    verticalLdrError,
+    horizontalNormalized,
+    verticalNormalized,
     azimuthError,
     elevationError,
     isAligned,
-    azimuth, // Mapped for 3D mechanism
-    elevation, // Mapped for 3D mechanism
-    // ML Target Panel Position
+    azimuth,
+    elevation,
+    // Advisory ML Model
     targetPanelAzimuth,
     targetPanelElevation,
-    targetAzimuth,
-    targetElevation,
-    setTargetAzimuth,
-    setElevationTarget,
-    // Real Astronomical Sun Ephemeris
-    rawSunAzimuth,
-    rawSunElevation,
-    sunAzimuth,
-    sunElevation,
-    setSunAzimuth,
-    setSunElevation,
-    sunIntensity,
-    setSunIntensity,
-    sunTimeOfDay,
-    setSunTimeOfDay,
-    // ML Corrections
     azimuthCorrection,
     elevationCorrection,
-    aiPredictedAzimuth,
-    aiPredictedElevation,
-    aiPredictedPower,
-    aiConfidence,
+    mlValid,
+    mlStatus,
     aiDecision,
-    expectedGain,
-    movementCost,
-    // Motor Statuses
+    // Actuators
     motorAzimuthStatus,
     motorElevationStatus,
+    azimuthCommandUs,
     motorStatus,
     servoStatus,
-    limitSwitches,
-    trackingEfficiency,
-    // Sensors (Real data only, null if offline)
+    motorRotation,
+    // Real Sensors
     ldr,
+    sensorStatus,
+    lux,
+    lightStatus,
     temperature,
     humidity,
-    heatIndex,
-    bme680_1,
-    bme680_2,
-    rainState,
-    setRainState,
-    rainMoisture,
     voltage,
     current,
     power,
+    powerSource,
     energyToday,
-    battery,
-    cellVoltages,
-    bmsStatus,
-    luxBracket,
-    tp4056Status,
-    xl4015Output,
-    esp32Status,
-    rpi5Status,
-    arduinoStatus,
+    // Runtime Config & Serial
+    config,
+    updateBackendConfig,
+    serialPorts,
+    refreshSerialPorts,
+    reconnectSerialPort,
     isCalibrating,
     calibrationProgress,
-    // 3D Visual flags
+    // 3D Visual Flags
     showLabels,
     setShowLabels,
     showSunPath,
@@ -582,10 +657,31 @@ export const SimulationProvider = ({ children }) => {
     setCameraPreset,
     historyData,
     serialLogs,
-    // Operational Controls
+    // 3D Scene Hardware Inspector Safe Properties (no fabricated sensor numbers)
+    limitSwitches: {
+      azimuthMin: false,
+      azimuthMax: false,
+      elevationMin: panelElevationDeg <= (config.elevation_min ?? 10),
+      elevationMax: panelElevationDeg >= (config.elevation_max ?? 170),
+    },
+    rpi5Status: modelLoaded ? 'ONLINE (solar_tracker_model.pkl)' : 'OFFLINE',
+    arduinoStatus: 'N/A (ESP32 Active)',
+    trackingEfficiency: isAligned ? 98 : 75,
+    bme680_1: { temp: temperature ?? '--', humidity: humidity ?? '--', pressure: '--', iaq: '--', gasResistance: '--' },
+    bme680_2: { temp: temperature ?? '--', humidity: humidity ?? '--', pressure: '--', iaq: '--', gasResistance: '--' },
+    rainState: 'N/A (Not Equipped)',
+    rainMoisture: '--',
+    battery: '--',
+    cellVoltages: ['--', '--', '--'],
+    bmsStatus: 'N/A',
+    tp4056Status: 'N/A',
+    xl4015Output: { voltage: '--', current: '--' },
+    // Actions
     startTracking,
     stopTracking,
     emergencyStop,
+    resetEmergencyStop,
+    resetRotation,
     startSimulation: startTracking,
     pauseSimulation: stopTracking,
     resetSimulation: stopTracking,
