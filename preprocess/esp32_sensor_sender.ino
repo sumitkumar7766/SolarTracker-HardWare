@@ -63,6 +63,11 @@
 
 int azNeutralUs = 1500;
 int azSpeedUs = 300;
+int azimuthMinDeg = 0;
+int azimuthMaxDeg = 180;
+int azimuthInitial = 90;
+int azimuthStepDeg = 5;
+int currentAzimuthAngle = 90;
 
 unsigned long azPulseDurationMs = 420UL;
 unsigned long activePulseDurationMs = 420UL;
@@ -128,6 +133,7 @@ String serialRxBuffer = "";
 void processSerialCommand(const String& cmd);
 void stopAllMotors();
 void startAzimuthMove(int direction);
+void stepAzimuth(int delta);
 void stopAzimuthMotor();
 void stepElevation(int delta);
 int readAveragedADC(int pin);
@@ -193,10 +199,11 @@ void setup() {
   servoElevation.attach(ELEVATION_PIN, 500, 2500);
 
   // SAFE INITIAL POSITION
-  currentAzimuthCommand = azNeutralUs;
+  currentAzimuthAngle = azimuthInitial;
+  currentAzimuthCommand = map(currentAzimuthAngle, 0, 180, 500, 2500);
   currentElevationAngle = elevationInitial;
 
-  servoAzimuth.writeMicroseconds(azNeutralUs);
+  servoAzimuth.write(currentAzimuthAngle);
   servoElevation.write(currentElevationAngle);
 
   isMotorWatchdogArmed = false;
@@ -245,17 +252,9 @@ void loop() {
   }
 
   // ------------------------------------------------
-  // 2. AZIMUTH AUTO STOP
+  // 2. AZIMUTH PULSE TIMER (NO SNAP-BACK)
   // ------------------------------------------------
-
-  if (
-    azPulseActive &&
-    activePulseDurationMs > 0 &&
-    currentMillis - azPulseStartMs >= activePulseDurationMs
-  ) {
-
-    stopAzimuthMotor();
-  }
+  azPulseActive = false;
 
   // ------------------------------------------------
   // 3. MOTOR WATCHDOG
@@ -702,44 +701,53 @@ int readAveragedADC(int pin) {
 }
 
 // ================================================================
-// AZIMUTH MOTOR
+// AZIMUTH MOTOR (POSITIONAL HOLD - NEVER SNAPS BACK)
 // ================================================================
 
-void startAzimuthMove(int direction) {
+void stepAzimuth(int delta) {
 
-  // -1 = LEFT, +1 = RIGHT
+  int target = constrain(
+    currentAzimuthAngle + delta,
+    azimuthMinDeg,
+    azimuthMaxDeg
+  );
 
-  if (direction < 0) {
+  if (target != currentAzimuthAngle) {
 
-    currentAzimuthCommand =
-      constrain(azNeutralUs - azSpeedUs, 1000, 2000);
+    int stepDir =
+      (target > currentAzimuthAngle) ? 1 : -1;
+
+    while (currentAzimuthAngle != target) {
+
+      currentAzimuthAngle += stepDir;
+
+      servoAzimuth.write(currentAzimuthAngle);
+
+      delay(15);
+    }
 
   } else {
 
-    currentAzimuthCommand =
-      constrain(azNeutralUs + azSpeedUs, 1000, 2000);
+    servoAzimuth.write(currentAzimuthAngle);
   }
 
-  servoAzimuth.writeMicroseconds(
-    currentAzimuthCommand
-  );
-
-  azPulseStartMs = millis();
-  activePulseDurationMs = azPulseDurationMs;
-  azPulseActive = (activePulseDurationMs > 0);
-
+  currentAzimuthCommand = map(currentAzimuthAngle, 0, 180, 500, 2500);
   isMotorWatchdogArmed = true;
 }
 
+void startAzimuthMove(int direction) {
+  // -1 = LEFT, +1 = RIGHT
+  stepAzimuth(direction < 0 ? -azimuthStepDeg : azimuthStepDeg);
+}
+
 // ================================================================
-// STOP AZIMUTH
+// STOP AZIMUTH (HOLDS CURRENT ROTATED POSITION)
 // ================================================================
 
 void stopAzimuthMotor() {
 
-  currentAzimuthCommand = azNeutralUs;
-
-  servoAzimuth.writeMicroseconds(azNeutralUs);
+  servoAzimuth.write(currentAzimuthAngle);
+  currentAzimuthCommand = map(currentAzimuthAngle, 0, 180, 500, 2500);
 
   azPulseActive = false;
   isMotorWatchdogArmed = false;
@@ -824,43 +832,44 @@ void processSerialCommand(const String& cmd) {
     return;
   }
 
-  // AZIMUTH LEFT (supports CMD,AZ,LEFT or CMD,AZ,LEFT,<ms>; 0 = continuous until STOP/watchdog)
+  // AZIMUTH LEFT (supports CMD,AZ,LEFT or CMD,AZ,LEFT,<deg>)
 
   if (cmd == "CMD,AZ,LEFT" || cmd.startsWith("CMD,AZ,LEFT,")) {
 
-    startAzimuthMove(-1);
+    int stepAmt = azimuthStepDeg;
     if (cmd.startsWith("CMD,AZ,LEFT,")) {
-      long reqMs = cmd.substring(12).toInt();
-      if (reqMs <= 0) {
-        activePulseDurationMs = 0;
-        azPulseActive = false; // Continuous until CMD,AZ,STOP or 3s watchdog
-      } else {
-        activePulseDurationMs = (unsigned long)constrain(reqMs, 50, 2000);
-        azPulseActive = true;
-      }
+      long v = cmd.substring(12).toInt();
+      if (v > 0 && v <= 45) stepAmt = (int)v;
     }
+    stepAzimuth(-stepAmt);
 
     Serial.println("ACK,AZ,LEFT");
     return;
   }
 
-  // AZIMUTH RIGHT (supports CMD,AZ,RIGHT or CMD,AZ,RIGHT,<ms>; 0 = continuous until STOP/watchdog)
+  // AZIMUTH RIGHT (supports CMD,AZ,RIGHT or CMD,AZ,RIGHT,<deg>)
 
   if (cmd == "CMD,AZ,RIGHT" || cmd.startsWith("CMD,AZ,RIGHT,")) {
 
-    startAzimuthMove(1);
+    int stepAmt = azimuthStepDeg;
     if (cmd.startsWith("CMD,AZ,RIGHT,")) {
-      long reqMs = cmd.substring(13).toInt();
-      if (reqMs <= 0) {
-        activePulseDurationMs = 0;
-        azPulseActive = false; // Continuous until CMD,AZ,STOP or 3s watchdog
-      } else {
-        activePulseDurationMs = (unsigned long)constrain(reqMs, 50, 2000);
-        azPulseActive = true;
-      }
+      long v = cmd.substring(13).toInt();
+      if (v > 0 && v <= 45) stepAmt = (int)v;
     }
+    stepAzimuth(stepAmt);
 
     Serial.println("ACK,AZ,RIGHT");
+    return;
+  }
+
+  // AZIMUTH ANGLE (CMD,AZ,ANGLE,<deg>)
+
+  if (cmd.startsWith("CMD,AZ,ANGLE,")) {
+
+    int targetAngle = constrain(cmd.substring(13).toInt(), azimuthMinDeg, azimuthMaxDeg);
+    stepAzimuth(targetAngle - currentAzimuthAngle);
+    Serial.print("ACK,AZ,ANGLE,");
+    Serial.println(currentAzimuthAngle);
     return;
   }
 

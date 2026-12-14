@@ -88,20 +88,11 @@ export const ControlPanel = () => {
       // Immediate single-step / pulse on press
       manualJog(axis, direction, manualStepDeg);
 
-      // After 250ms hold, continuously rotate fast until released
+      // After 250ms hold, continuously rotate fast until released (holds final position!)
       holdTimeoutRef.current = setTimeout(() => {
-        if (axis === 'azimuth') {
-          // 0ms = continuous full-torque rotation until pointer release sends STOP
-          manualJog(axis, direction, manualStepDeg, 0);
-          // Keepalive every 1500ms so ESP32 3s watchdog stays armed while holding
-          holdIntervalRef.current = setInterval(() => {
-            manualJog(axis, direction, manualStepDeg, 0);
-          }, 1500);
-        } else {
-          holdIntervalRef.current = setInterval(() => {
-            manualJog(axis, direction, manualStepDeg, null);
-          }, 120);
-        }
+        holdIntervalRef.current = setInterval(() => {
+          manualJog(axis, direction, manualStepDeg, null);
+        }, 120);
       }, 250);
     },
     [canManualControl, manualJog, manualStepDeg, stopContinuousHold]

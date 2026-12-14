@@ -111,9 +111,9 @@ class MotorController:
             self._record_elevation_change(self.panel_elevation)
 
         if esp32_azimuth_command is not None and abs(esp32_azimuth_command - settings.AZ_NEUTRAL) <= 5:
-            self.azimuth_command = settings.AZ_NEUTRAL
-            if self.azimuth_state in ("LEFT", "RIGHT"):
-                self.azimuth_state = "STOP"
+            self.azimuth_command = esp32_azimuth_command
+        elif esp32_azimuth_command is not None:
+            self.azimuth_command = esp32_azimuth_command
 
         if ldr_valid and ldr_horizontal_error is not None and ldr_vertical_error is not None:
             self.horizontal_ldr_error = int(ldr_horizontal_error)
