@@ -23,17 +23,26 @@ export const TrackerMechanism = ({ onSelectComponent }) => {
   } = useSimulation();
 
   const arrayTiltRef = useRef();
+  const azimuthAssemblyRef = useRef();
 
-  // Convert angles to Three.js Euler rotations
-  const azimuthRad = degToRad(-azimuth);
+  // Target Euler rotations in radians
+  const targetAzimuthRad = degToRad(-azimuth);
   // Elevation angle from 0° (horizontal/flat) to 80° (steep vertical tilt facing sun)
-  const elevationRad = degToRad(80 - elevation);
+  const targetElevationRad = degToRad(80 - elevation);
 
-  // Smooth Exploded View animation
+  // Smooth 3D rotation animation whenever degree changes + Exploded View lift
   useFrame((_, delta) => {
+    const smoothFactor = Math.min(1, delta * 8);
+    if (azimuthAssemblyRef.current) {
+      azimuthAssemblyRef.current.rotation.y +=
+        (targetAzimuthRad - azimuthAssemblyRef.current.rotation.y) * smoothFactor;
+    }
     const arrayLift = isExplodedView ? 0.9 : 0;
     if (arrayTiltRef.current) {
-      arrayTiltRef.current.position.y += (2.75 + arrayLift - arrayTiltRef.current.position.y) * Math.min(1, delta * 4);
+      arrayTiltRef.current.position.y +=
+        (2.75 + arrayLift - arrayTiltRef.current.position.y) * Math.min(1, delta * 4);
+      arrayTiltRef.current.rotation.x +=
+        (targetElevationRad - arrayTiltRef.current.rotation.x) * smoothFactor;
     }
   });
 
@@ -52,7 +61,7 @@ export const TrackerMechanism = ({ onSelectComponent }) => {
       <LimitSwitches onClick={onSelectComponent} />
 
       {/* 3. 360° Horizontal Azimuth Rotating Assembly (Yaw) */}
-      <group name="HorizontalAzimuthAssembly" rotation={[0, azimuthRad, 0]}>
+      <group ref={azimuthAssemblyRef} name="HorizontalAzimuthAssembly">
         {/* Slewing Bearing Lower Fixed Ring */}
         <mesh position={[0, 2.24, 0]} castShadow>
           <cylinderGeometry args={[0.56, 0.56, 0.08, 36]} />
@@ -96,7 +105,7 @@ export const TrackerMechanism = ({ onSelectComponent }) => {
         />
 
         {/* 4. Vertical Elevation Tilting Assembly (Pitch) */}
-        <group ref={arrayTiltRef} position={[0, 2.75, 0]} rotation={[elevationRad, 0, 0]}>
+        <group ref={arrayTiltRef} position={[0, 2.75, 0]}>
           {/* Main Heavy-Duty Elevation Pivot Shaft & Bearing Blocks */}
           <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
             <cylinderGeometry args={[0.08, 0.08, 1.2, 20]} />

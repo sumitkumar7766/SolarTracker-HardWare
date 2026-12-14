@@ -4,6 +4,8 @@ import { useSimulation } from '../../context/SimulationContext';
 
 export const N20Motor = ({ onClick, position = [0.45, 0.45, 0] }) => {
   const {
+    azimuth,
+    motorAzimuthStatus,
     motorStatus,
     hardwareFilter,
     hoveredComponentId,
@@ -15,11 +17,20 @@ export const N20Motor = ({ onClick, position = [0.45, 0.45, 0] }) => {
   const isDimmed = hardwareFilter !== 'ALL' && hardwareFilter !== 'MOTORS';
   const isHovered = hoveredComponentId === 'n20_motor';
 
-  // Animate motor shaft and pinion gear when motor is active
+  // Rotate motor shaft & pinion gear proportionally to azimuth degrees + active direction
   useFrame((_, delta) => {
+    const targetGearAngle = (azimuth * Math.PI) / 180 * 8;
     if (motorStatus === 'RUNNING') {
-      if (shaftRef.current) shaftRef.current.rotation.y += delta * 12;
-      if (gearRef.current) gearRef.current.rotation.z += delta * 12;
+      const dir = motorAzimuthStatus === 'LEFT' ? -1 : 1;
+      if (shaftRef.current) shaftRef.current.rotation.y += dir * delta * 12;
+      if (gearRef.current) gearRef.current.rotation.z += dir * delta * 12;
+    } else {
+      if (shaftRef.current) {
+        shaftRef.current.rotation.y += (targetGearAngle - shaftRef.current.rotation.y) * Math.min(1, delta * 8);
+      }
+      if (gearRef.current) {
+        gearRef.current.rotation.z += (targetGearAngle - gearRef.current.rotation.z) * Math.min(1, delta * 8);
+      }
     }
   });
 

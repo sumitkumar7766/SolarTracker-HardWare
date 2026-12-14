@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Play,
   Pause,
@@ -54,7 +54,8 @@ export const ControlPanel = () => {
     config,
   } = useSimulation();
 
-  const isAutoTrackingRunning =
+  const [manualStepDeg, setManualStepDeg] = useState(5);
+  const canManualControl = trackingMode !== 'AUTO' && !emergencyStopActive && esp32Connected;
     trackingRequested &&
     trackingMode === 'AUTO' &&
     !emergencyStopActive &&
@@ -216,31 +217,46 @@ export const ControlPanel = () => {
         <div className="mt-4 p-3 bg-indigo-50/60 rounded-xl border border-indigo-100">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-indigo-900">MANUAL MOTOR CONTROL</span>
-            <span className="text-[10px] font-medium text-indigo-600">
-              {trackingMode === 'MANUAL'
-                ? `Limits: ${config.elevation_min}°–${config.elevation_max}°`
-                : 'SWITCH TO MANUAL'}
-            </span>
+            <div className="flex items-center gap-1">
+              {[1, 5, 10].map((deg) => (
+                <button
+                  key={deg}
+                  onClick={() => setManualStepDeg(deg)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer ${
+                    manualStepDeg === deg
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-white text-indigo-700 border border-indigo-200'
+                  }`}
+                  title={`Elevation step ${deg}° per arrow click`}
+                >
+                  {deg}°
+                </button>
+              ))}
+            </div>
           </div>
 
-          {trackingMode !== 'MANUAL' && (
+          {trackingMode === 'AUTO' && (
             <div className="mb-2 p-1.5 rounded-lg bg-indigo-100/60 text-[10px] text-indigo-800 text-center font-medium">
-              Switch mode to MANUAL to enable safety-limited motor controls.
+              Locked in AUTO mode. Stop or switch to MANUAL to rotate manually.
+            </div>
+          )}
+
+          {!esp32Connected && (
+            <div className="mb-2 p-1.5 rounded-lg bg-rose-100/80 text-[10px] text-rose-800 text-center font-medium">
+              Connect ESP32 USB Serial to rotate physical motors.
             </div>
           )}
 
           <div
             className={`flex flex-col items-center justify-center gap-1.5 py-1 ${
-              trackingMode !== 'MANUAL' || emergencyStopActive || !esp32Connected
-                ? 'opacity-40 pointer-events-none'
-                : ''
+              !canManualControl ? 'opacity-40 pointer-events-none' : ''
             }`}
           >
             <button
-              onClick={() => manualJog('elevation', 1)}
-              disabled={trackingMode !== 'MANUAL' || emergencyStopActive || !esp32Connected}
+              onClick={() => manualJog('elevation', 1, manualStepDeg)}
+              disabled={!canManualControl}
               className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-              title="Elevation UP"
+              title={`Rotate Elevation UP (+${manualStepDeg}°)`}
             >
               <ArrowUp className="w-5 h-5" />
             </button>
@@ -248,40 +264,43 @@ export const ControlPanel = () => {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => manualJog('azimuth', -1)}
-                disabled={trackingMode !== 'MANUAL' || emergencyStopActive || !esp32Connected}
+                disabled={!canManualControl}
                 className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-                title="Azimuth LEFT Pulse"
+                title="Rotate Azimuth LEFT"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
 
               <button
                 onClick={() => manualJog('azimuth', 0)}
-                disabled={trackingMode !== 'MANUAL' || emergencyStopActive || !esp32Connected}
+                disabled={!canManualControl}
                 className="w-10 h-10 rounded-xl bg-indigo-100/70 hover:bg-indigo-200 flex items-center justify-center text-[10px] font-bold text-indigo-700 cursor-pointer"
-                title="Hold / Stop Pulse"
+                title="Stop Azimuth Motor"
               >
                 STOP
               </button>
 
               <button
                 onClick={() => manualJog('azimuth', 1)}
-                disabled={trackingMode !== 'MANUAL' || emergencyStopActive || !esp32Connected}
+                disabled={!canManualControl}
                 className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-                title="Azimuth RIGHT Pulse"
+                title="Rotate Azimuth RIGHT"
               >
                 <ArrowRight className="w-5 h-5" />
               </button>
             </div>
 
             <button
-              onClick={() => manualJog('elevation', -1)}
-              disabled={trackingMode !== 'MANUAL' || emergencyStopActive || !esp32Connected}
+              onClick={() => manualJog('elevation', -1, manualStepDeg)}
+              disabled={!canManualControl}
               className="w-10 h-10 rounded-xl bg-white hover:bg-slate-50 active:bg-indigo-100 border border-indigo-200 flex items-center justify-center text-indigo-700 shadow-sm transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed"
-              title="Elevation DOWN"
+              title={`Rotate Elevation DOWN (-${manualStepDeg}°)`}
             >
               <ArrowDown className="w-5 h-5" />
             </button>
+          </div>
+          <div className="mt-2 text-center text-[10px] font-mono text-indigo-800 font-semibold">
+            {motorRotation.rotation_summary}
           </div>
         </div>
 

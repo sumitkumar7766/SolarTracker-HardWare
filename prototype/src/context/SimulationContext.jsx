@@ -459,14 +459,14 @@ export const SimulationProvider = ({ children }) => {
   );
 
   const manualJog = useCallback(
-    async (axis, direction) => {
+    async (axis, direction, step = 5) => {
       try {
         if (axis === 'azimuth') {
           await trackerWS.jogAzimuth(direction);
         } else if (axis === 'elevation') {
-          await trackerWS.jogElevation(direction);
+          await trackerWS.jogElevation(direction, step);
         }
-        addSerialLog(`Manual jog: ${axis} dir=${direction}`, 'action');
+        addSerialLog(`Manual rotate: ${axis} dir=${direction}${axis === 'elevation' && direction !== 0 ? ` (${step}°)` : ''}`, 'action');
       } catch (err) {
         addSerialLog(`Manual jog blocked: ${err.message}`, 'warning');
       }

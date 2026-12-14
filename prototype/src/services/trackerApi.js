@@ -189,9 +189,10 @@ class TrackerWebSocketService {
     return body;
   }
 
-  async jogElevation(direction) {
+  async jogElevation(direction, step = 5) {
     const endpoint = direction > 0 ? 'up' : direction < 0 ? 'down' : 'stop';
-    const res = await fetch(`${BACKEND_API_URL}/api/motors/elevation/${endpoint}`, { method: 'POST' });
+    const qs = direction !== 0 ? `?step=${encodeURIComponent(step)}` : '';
+    const res = await fetch(`${BACKEND_API_URL}/api/motors/elevation/${endpoint}${qs}`, { method: 'POST' });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
     return body;
